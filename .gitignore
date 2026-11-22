@@ -1,0 +1,12 @@
+bin/
+*.exe
+*.exp
+*.lib
+*.obj
+*.o
+*.pdb
+*.ncu-rep
+*.nsys-rep
+*.sqlite
+__pycache__/
+.vscode/

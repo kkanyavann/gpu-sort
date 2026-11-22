@@ -1,0 +1,208 @@
+# GPU-Accelerated Parallel Sorting: Radix Sort vs. Merge Sort
+
+CPE 393 GPU Programming, final project (KMUTT).
+
+## Project goal
+
+We implement two sorting algorithms on the GPU with CUDA, Radix Sort
+(non-comparison) and Merge Sort (comparison), each as a naive and an optimized
+version. We compare them against single-threaded CPU baselines and
+`thrust::sort` on 32-bit unsigned integer keys from 2^10 to 2^27 elements, to
+answer three questions:
+
+1. At what input size does the GPU start to beat the CPU, and why?
+2. Which algorithm maps better to the GPU, and under which conditions?
+3. What bottleneck does each optimization remove, and how much faster is it,
+   with profiler evidence?
+
+## Team and contributions
+
+| Student ID | Name | Role | Contribution |
+|---|---|---|---|
+| 66070501004 | Kanyavan Tayaniphan | A | Repository, build, input generator, correctness checker, CPU baselines, Thrust reference, benchmark harness |
+| 66070501009 | Jiraphan Sakpisuttipong | B | GPU radix sort, naive and optimized |
+| 66070501077 | Nipitpon Pakmaruek | C | GPU merge sort, naive and optimized |
+| 66070501089 | Ratchapol Mankongdee | D | Profiling, analysis, report |
+
+## Requirements
+
+| | Used for the reported results | Minimum |
+|---|---|---|
+| GPU | NVIDIA GeForce RTX 4060 Laptop GPU, 8 GB GDDR6 | Any NVIDIA GPU; about 2 GB free VRAM for 2^27 keys |
+| CPU / RAM | AMD Ryzen 7 7840HS, 16 GB | 8 GB RAM for 2^27 keys |
+| OS | Windows 11 | Windows 10/11 or Linux |
+| Software | CUDA Toolkit (nvcc, Thrust included), MSVC Build Tools | CUDA 11.6+ (for `-arch=native`), C++17 compiler |
+
+Fill in the exact driver and CUDA versions from `results/*.nvidia-smi.txt` and
+`results/*.nvcc.txt` before submission.
+
+## Build
+
+**Windows** (needs Visual Studio Build Tools with the C++ workload):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build.ps1              # detects the GPU architecture
+powershell -ExecutionPolicy Bypass -File build.ps1 -Arch sm_89  # or choose it
+```
+
+**Linux / WSL:**
+
+```bash
+make              # or: make ARCH=sm_89
+```
+
+Both produce `bin/bench` (`bin\bench.exe` on Windows).
+
+## Verify correctness
+
+```bash
+bin/bench --test                      # every implemented sort
+bin/bench --test --algo radix_naive   # one sort
+```
+
+`--test` runs every sort on 18 sizes (1 to 2^20, including sizes that are not
+powers of two, such as 1000003) and 4 input distributions (uniform random,
+already sorted, reverse sorted, many duplicates). Each output is compared
+element by element with `std::sort` on the same input. Keys are integers, so
+the comparison is exact, with no tolerance. The program exits with code 1 if
+any case fails and prints the first mismatching index.
+
+## Reproduce the benchmarks
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run_all.ps1     # Windows
+./scripts/run_all.sh                                            # Linux
+```
+
+The script builds, runs `--test`, saves `nvidia-smi` and `nvcc --version`
+output, then benchmarks every implemented sort on sizes 2^10 to 2^27 and all
+four distributions. Results go to `results/bench_<date>.csv`, and the exact
+command line and GPU details go to `results/bench_<date>.csv.env.txt`.
+For a quicker run: `scripts\run_all.ps1 -MaxLog2 24`.
+
+Before the final run: plug in the laptop, set the power mode to best
+performance, and close other programs that use the GPU.
+
+### Timing method
+
+- **GPU `kernel_ms`**: CUDA events around the sort only. The input is already in
+  device memory; it is restored from an untouched device copy before every
+  run, outside the timed region.
+- **GPU `e2e_ms`**: CUDA events around host-to-device copy, sort, and
+  device-to-host copy, using pinned host memory.
+- **CPU**: `std::chrono::steady_clock` around the sort. There is no transfer,
+  so `kernel_ms` equals `e2e_ms`.
+- Each case runs 1 untimed warm-up, then 5 timed runs for GPU sorts and 3 for
+  CPU sorts. The console shows the median; the CSV keeps every run.
+- Every timed run is also checked against `std::sort`.
+- Inputs are generated with SplitMix64 from a fixed seed (42), so every machine
+  sorts the same keys.
+- Every GPU sort, including `thrust::sort`, gets its scratch memory from the
+  harness, allocated once outside the timed region. By default `thrust::sort`
+  would call `cudaMalloc`/`cudaFree` inside the call; we pass it a custom
+  allocator (`thrust::cuda::par(alloc)`) that hands out the harness workspace
+  instead, so no timing includes memory allocation.
+
+### CSV format
+
+```
+algo,version,n,distribution,run_id,kernel_ms,e2e_ms,correct
+radix,naive,1048576,uniform,0,1.234567,2.345678,1
+```
+
+| Column | Values |
+|---|---|
+| algo | `std_sort`, `radix`, `merge`, `thrust` |
+| version | `cpu`, `naive`, `opt`, `lib` |
+| n | number of keys |
+| distribution | `uniform`, `sorted`, `reverse`, `dup` (16 distinct values) |
+| run_id | 0 .. reps-1 |
+| kernel_ms, e2e_ms | milliseconds, see Timing method |
+| correct | 1 if the output matched `std::sort` |
+
+## Command-line reference
+
+```
+bin/bench --list                 all sorts and whether they are implemented
+bin/bench --info                 GPU name, compute capability, VRAM, CUDA versions
+bin/bench --algo radix_naive,thrust --sizes 16:24 --dist all --reps 5 --out results/x.csv
+```
+
+| Option | Meaning |
+|---|---|
+| `--algo LIST` | sort ids from `--list`, comma-separated, or `all` (default: all implemented) |
+| `--sizes LIST` | `10:27` = powers of two 2^10..2^27, `2^24` = one power of two, a plain number = exactly that many keys; mix with commas (default `10:20`) |
+| `--dist LIST` | `uniform,sorted,reverse,dup` or `all` (default `uniform`) |
+| `--reps N` / `--cpu-reps N` | timed runs per GPU / CPU case (default 5 / 3) |
+| `--warmup N` | untimed runs before timing (default 1) |
+| `--cpu-max-log2 K` | skip CPU sorts above 2^K |
+| `--seed S` | input seed (default 42) |
+| `--out FILE` | append rows to a CSV file |
+| `--no-check` | skip the correctness check (profiling runs) |
+| `--test` | correctness suite (see above) |
+
+If an input does not fit in free VRAM, the GPU sorts for that size are skipped
+with a message instead of crashing.
+
+## Profiling
+
+Profile one sort at one size, without the correctness check:
+
+```powershell
+ncu --set full -o profiles\radix_naive_2p24 bin\bench.exe --algo radix_naive --sizes 2^24 --reps 1 --warmup 0 --no-check
+nsys profile -o profiles\radix_naive_2p24 bin\bench.exe --algo radix_naive --sizes 2^24 --reps 3 --no-check
+```
+
+The build uses `-lineinfo`, so Nsight Compute can show source lines.
+
+## Repository layout
+
+```
+include/
+  sort_api.h        interface every sort implements (SortAlgo)
+  cuda_check.cuh    CUDA_CHECK, CUDA_CHECK_LAUNCH, div_up
+  data_gen.h        input distributions
+  checker.h         comparison with std::sort
+src/
+  bench.cu          benchmark harness and --test driver
+  registry.cpp      list of all sorts
+  common/           data_gen.cpp, checker.cpp
+  cpu/cpu_sorts.cpp std::sort, CPU radix (4 bits/pass), CPU bottom-up merge
+  gpu/thrust_sort.cu
+  gpu/radix_naive.cu, radix_opt.cu, merge_naive.cu, merge_opt.cu
+scripts/            run_all.ps1, run_all.sh
+results/            benchmark CSVs and environment logs
+```
+
+## Adding your sort (team notes)
+
+Each GPU sort lives in its own file in `src/gpu/` and fills in one `SortAlgo`:
+
+```cpp
+size_t radix_naive_ws(size_t n);                              // scratch bytes you need
+void radix_naive_run(uint32_t* d_keys, size_t n, void* d_ws); // sort d_keys in place
+extern const SortAlgo RADIX_NAIVE = {"radix_naive", "radix", "naive", Backend::GPU,
+                                     /*implemented=*/false, radix_naive_ws, radix_naive_run};
+```
+
+Rules:
+
+1. Sort `d_keys[0..n)` in place, ascending. The result must end up in `d_keys`.
+2. Do not call `cudaMalloc`, `cudaFree` or `cudaDeviceSynchronize` inside
+   `run()`. Return the scratch size you need from `*_ws()`; the harness
+   allocates it once, outside the timed region, and passes it as `d_ws`.
+3. Launch on the default stream and put `CUDA_CHECK_LAUNCH();` after each
+   launch.
+4. It must work for any `n >= 1`, including sizes that are not powers of two.
+5. When `bin/bench --test --algo <your id>` passes, set `implemented` to
+   `true` and open a pull request.
+
+Work on your own branch (`radix`, `merge`, ...) and merge into `main` through
+a pull request. Do not change `include/sort_api.h` or the CSV format without
+telling the team.
+
+## Credits
+
+- Thrust and CUB, part of the NVIDIA CUDA Toolkit (CCCL), used as the
+  library reference.
+- SplitMix64 pseudo-random generator, Sebastiano Vigna (public domain).
