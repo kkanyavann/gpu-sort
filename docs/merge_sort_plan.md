@@ -11,10 +11,22 @@ Development happens in **WSL2 (Ubuntu)**, building with `make` in `/mnt/d/intern
 |---|---|---|
 | CUDA Toolkit | WSL Ubuntu: CUDA 12.4 (`/usr/bin/nvcc`), compute-sanitizer | none. `make` builds, `bin/bench --test` passes 288/288 on the existing sorts |
 | Nsight Systems (`nsys` 2023.4) | Works in WSL | none |
-| Nsight Compute (`ncu` 2024.1) | **Blocked**: `ERR_NVGPUCTRPERM`, no access to GPU performance counters | On Windows: NVIDIA Control Panel > Desktop > Enable Developer Settings, then Developer > Manage GPU Performance Counters > "Allow access to all users". Needed only for the profiling step (section 3). |
+| Nsight Compute (`ncu` 2024.1) | `ERR_NVGPUCTRPERM`, no access to GPU performance counters | Optional on this laptop (only as a rough guide for the opt design). The reported ncu profiles come from the RTX 4060 (see below). |
 | Git | Commit from Windows git. WSL git shows every file modified (CRLF line endings) | Do not commit from inside WSL |
-| GPU | RTX 2050 Laptop, sm_86, 16 SMs, **4 GB** VRAM (~3.3 GB free), 48 KiB shared mem/block | Enough for dev and 2^27 keys |
-| Machine for reported numbers | README says RTX 4060 Laptop (Kanyavan's) | Final benchmark + ncu profiles must be run there, so the numbers match the other sorts. Ask A/D to run them, or run on that laptop. |
+| GPU | RTX 2050 Laptop (Acer Nitro V15), sm_86, 16 SMs, **4 GB** VRAM, 48 KiB shared mem/block | Dev only, see below |
+
+**This laptop is for development only, never for reported results.** Its VRAM clock gets
+stuck at 800 MHz when charging over USB-C, so absolute times from it are not trustworthy.
+Use it for `--test` correctness and for same-machine naive-vs-opt comparisons while
+developing. **The final `scripts/run_all` benchmark and the ncu profiles run on the
+RTX 4060 Laptop** (the machine named in the README), by A (Kanyavan) / D (Ratchapol).
+
+## Scope
+
+Role C only: `merge_naive`, `merge_opt`, and design notes for D. Not the harness or
+benchmark runs (A), radix sort (B), or profiling and the report (D).
+Workflow: commit on the `merge` branch, merge into `main` through a PR, never push to
+`main` directly, and push nothing until the user says so.
 
 ## 1. Contract (from `include/sort_api.h` and the README)
 
@@ -51,7 +63,12 @@ Expected bottlenecks (to confirm with the profiler, this is what the opt version
 4. 27 kernel launches; at small `n` launch overhead dominates (relevant for
    "when does the GPU beat the CPU").
 
-## 3. Profile the naive version (before writing opt)
+**Status (27 Nov): done.** Passes `--test` (72/72), memcheck clean (commit `90cb5aa`).
+
+## 3. Profile the naive version
+
+The reported profiles are D's job, on the RTX 4060. These are the commands and
+metrics to hand over; a local run is only a rough guide for the opt design.
 
 ```powershell
 ncu --set full -o profiles\merge_naive_2p24 bin\bench.exe --algo merge_naive --sizes 2^24 --reps 1 --warmup 0 --no-check
@@ -96,13 +113,14 @@ rationale"; Step 2 is the bigger win at large `n`.
 - Extra manual check of edge sizes: 1, 2, 3, T-1, T, T+1, 2^20+1.
 - Compute Sanitizer once on a small size: `compute-sanitizer bin\bench.exe --algo merge_opt --sizes 1000003 --reps 1`.
 
-## 6. Benchmark and hand-off to D (Ratchapol)
+## 6. Hand-off to A and D
 
-- `bin\bench.exe --algo merge_naive,merge_opt,thrust,cpu_merge --sizes 10:27 --dist all --out results\merge_<date>.csv`
-  (final run on the RTX 4060 machine with `scripts\run_all.ps1`).
-- ncu reports for naive vs opt at 2^24 in `profiles\`.
-- A short design note for the report: kernel design, thread/block mapping,
-  what each optimization removes, before/after table with the profiler metrics from section 3.
+- Final numbers: A/D run `scripts\run_all.ps1` on the **RTX 4060** after the PR is merged.
+  It already includes every implemented sort, so no merge-specific command is needed.
+  Note: `--sizes 10:27` is the range 2^10..2^27, while a plain `10` means 10 keys (use `2^10`).
+- Profiles: D runs the section 3 commands for `merge_naive` and `merge_opt` at 2^24 on the RTX 4060.
+- From me: a short design note for the report covering kernel design, thread/block mapping,
+  what each optimization removes and which profiler metrics should show it (section 3).
 - One or two slides for the presentation; be ready to explain why merge sort is
   slower than radix sort on the GPU (comparisons, `log n` passes vs a fixed 4-8 passes).
 
@@ -110,17 +128,17 @@ rationale"; Step 2 is the bigger win at large `n`.
 
 | Date | Work |
 |---|---|
-| Fri 27 Nov | Toolchain checked (done); `merge_naive` written and passing `--test`; enable GPU counters for ncu |
-| Sat 28 Nov | Profile naive; opt Step 1 passing `--test`, measure |
-| Sun 29 Nov | opt Step 2 passing `--test`, measure, profile opt |
-| Mon 30 Nov | PR `merge` -> `main`; final numbers on the RTX 4060 machine; notes to D |
+| Fri 27 Nov | Toolchain checked, `merge_naive` passing `--test` (done) |
+| Sat 28 Nov | opt Step 1 passing `--test`, local naive-vs-opt comparison |
+| Sun 29 Nov | opt Step 2 passing `--test`, local comparison, design note for D |
+| Mon 30 Nov | PR `merge` -> `main` (when the user says to push); A/D run the final numbers + ncu on the RTX 4060 |
 | Tue 1 Dec | Slides, rehearse Q&A, help with the report |
 | Wed 2 Dec | Submission |
 
 ## 8. What I (Claude) will do vs. what needs you
 
-- **Claude:** write both kernels, run `--test`, profile and benchmark on this laptop,
-  write the design note, commit on the `merge` branch locally. **No push** until you say so.
-- **You:** enable GPU performance counter access in the NVIDIA Control Panel (a Windows
-  system setting, needed for ncu); decide
-  when to push / open the PR; run (or get A to run) the final numbers on the RTX 4060.
+- **Claude:** write both kernels, run `--test` and same-machine naive-vs-opt checks on
+  this laptop, write the design note, commit on the `merge` branch locally. **No push**
+  until you say so.
+- **You:** decide when to push and open the PR; coordinate with A/D for the final
+  RTX 4060 benchmark and profiles.
