@@ -20,8 +20,7 @@ stuck at 800 MHz when charging over USB-C, so absolute times from it are not tru
 Use it for `--test` correctness and for same-machine naive-vs-opt comparisons while
 developing. **The final `scripts/run_all` benchmark and the ncu profiles run on the
 RTX 4060 Laptop** (the machine named in the README), by A (Kanyavan) / D (Jiraphan).
-Note: the README team table has B and D swapped. Radix sort (B) is Ratchapol and
-profiling/report (D) is Jiraphan. A owns the README, so A should fix it before submission.
+Radix sort (B) is Ratchapol and profiling/report (D) is Jiraphan (README table corrected on this branch).
 
 ## Scope
 

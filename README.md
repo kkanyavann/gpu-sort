@@ -20,9 +20,9 @@ answer three questions:
 | Student ID | Name | Role | Contribution |
 |---|---|---|---|
 | 66070501004 | Kanyavan Tayaniphan | A | Repository, build, input generator, correctness checker, CPU baselines, Thrust reference, benchmark harness |
-| 66070501009 | Jiraphan Sakpisuttipong | B | GPU radix sort, naive and optimized |
+| 66070501089 | Ratchapol Mankongdee | B | GPU radix sort, naive and optimized |
 | 66070501077 | Nipitpon Pakmaruek | C | GPU merge sort, naive and optimized |
-| 66070501089 | Ratchapol Mankongdee | D | Profiling, analysis, report |
+| 66070501009 | Jiraphan Sakpisuttipong | D | Profiling, analysis, report |
 
 ## Requirements
 
