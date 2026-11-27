@@ -1,7 +1,7 @@
 # GPU merge sort: design note (Role C, for the report and slides)
 
 Author: Nipitpon Pakmaruek (C). Code: `src/gpu/merge_naive.cu`, `src/gpu/merge_opt.cu`.
-For D (Ratchapol): this covers the kernel design, thread/block mapping, the two
+For D (Jiraphan, profiling and report): this covers the kernel design, thread/block mapping, the two
 optimizations with their rationale, and what to look for in the profiles. All
 numbers in the report must come from the RTX 4060 run, not from this note.
 
