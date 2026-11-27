@@ -10,7 +10,8 @@
 //   passes over global memory. Here each block loads one tile of T = 2048 keys
 //   coalesced into shared memory, runs those 11 levels in shared memory, and
 //   writes the sorted tile back coalesced: 11 global passes become 1.
-//   The global levels then start at w = T (16 global passes instead of 27 at 2^27).
+//   The global levels then start at w = T: at 2^27 that is 1 block-sort pass +
+//   16 merge levels = 17 passes over global memory instead of 27.
 //   The last, partial tile is padded with UINT32_MAX. Because the sort is
 //   stable, the padding (which sits after every real key) stays behind any
 //   real UINT32_MAX keys and is simply not written back.
