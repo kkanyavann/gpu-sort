@@ -5,11 +5,15 @@ Files: `src/gpu/merge_naive.cu`, `src/gpu/merge_opt.cu`. Branch: `merge`.
 
 ## 0. What is needed before writing code
 
+Development happens in **WSL2 (Ubuntu)**, building with `make` in `/mnt/d/intern/gpu-sort`.
+
 | Item | Status (27 Nov) | Action |
 |---|---|---|
-| CUDA Toolkit (nvcc, Thrust, Nsight Compute, Nsight Systems) | **Not installed** on this laptop (`nvcc` not found, no `CUDA\` folder) | Install CUDA Toolkit 12.x from developer.nvidia.com. Blocks everything else. |
-| MSVC Build Tools | Found: VS 2022 Community `vcvars64.bat` | none |
-| GPU | RTX 2050 Laptop, sm_86, **4 GB** VRAM, driver 621.14 | Enough for dev and 2^27 keys. `build.ps1` auto-detects `sm_86`. |
+| CUDA Toolkit | WSL Ubuntu: CUDA 12.4 (`/usr/bin/nvcc`), compute-sanitizer | none. `make` builds, `bin/bench --test` passes 288/288 on the existing sorts |
+| Nsight Systems (`nsys` 2023.4) | Works in WSL | none |
+| Nsight Compute (`ncu` 2024.1) | **Blocked**: `ERR_NVGPUCTRPERM`, no access to GPU performance counters | On Windows: NVIDIA Control Panel > Desktop > Enable Developer Settings, then Developer > Manage GPU Performance Counters > "Allow access to all users". Needed only for the profiling step (section 3). |
+| Git | Commit from Windows git. WSL git shows every file modified (CRLF line endings) | Do not commit from inside WSL |
+| GPU | RTX 2050 Laptop, sm_86, 16 SMs, **4 GB** VRAM (~3.3 GB free), 48 KiB shared mem/block | Enough for dev and 2^27 keys |
 | Machine for reported numbers | README says RTX 4060 Laptop (Kanyavan's) | Final benchmark + ncu profiles must be run there, so the numbers match the other sorts. Ask A/D to run them, or run on that laptop. |
 
 ## 1. Contract (from `include/sort_api.h` and the README)
@@ -106,7 +110,7 @@ rationale"; Step 2 is the bigger win at large `n`.
 
 | Date | Work |
 |---|---|
-| Fri 27 Nov | Install CUDA Toolkit, build harness, `merge_naive` written and passing `--test` |
+| Fri 27 Nov | Toolchain checked (done); `merge_naive` written and passing `--test`; enable GPU counters for ncu |
 | Sat 28 Nov | Profile naive; opt Step 1 passing `--test`, measure |
 | Sun 29 Nov | opt Step 2 passing `--test`, measure, profile opt |
 | Mon 30 Nov | PR `merge` -> `main`; final numbers on the RTX 4060 machine; notes to D |
@@ -117,5 +121,6 @@ rationale"; Step 2 is the bigger win at large `n`.
 
 - **Claude:** write both kernels, run `--test`, profile and benchmark on this laptop,
   write the design note, commit on the `merge` branch locally. **No push** until you say so.
-- **You:** install the CUDA Toolkit (needs a download + installer approval); decide
+- **You:** enable GPU performance counter access in the NVIDIA Control Panel (a Windows
+  system setting, needed for ncu); decide
   when to push / open the PR; run (or get A to run) the final numbers on the RTX 4060.
