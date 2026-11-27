@@ -106,6 +106,24 @@ Same correctness rules as naive (tie rule, tail runs, copy-back on odd level cou
 If time is short, Step 1 alone already counts as "one targeted optimization with a
 rationale"; Step 2 is the bigger win at large `n`.
 
+**Status (27 Nov): both steps done**, each passes `--test` (72/72), extra edge sizes
+(1, 2, 3, 2047-2049, 4095, 4097, 2^20+1, all distributions), memcheck and racecheck clean.
+Commits: Step 1 `e2b9f38`, Step 2 `8772083`. To measure Step 1 alone on the RTX 4060,
+build from commit `e2b9f38`.
+
+Rough same-machine check on the dev laptop (RTX 2050, VRAM clock stuck at 800 MHz and GPU
+shared with other work, so **not for the report**), median kernel ms, uniform:
+
+| n | naive | opt Step 1 | opt Step 1+2 |
+|---|---|---|---|
+| 2^20 | 2.9 | 2.2 | 1.2 |
+| 2^24 | 62 | 52 | 25 |
+| 2^27 | 630-690 | 572 | 304 |
+
+Reading: Step 1 helps only ~1.2x because the expensive levels are the global ones with
+long runs (binary searches of up to 26 scattered loads per key); Step 2 removes those and
+gives ~2-2.5x over naive. The RTX 4060 run decides the real numbers.
+
 ## 5. Verification
 
 - `bin/bench --test --algo merge_naive` and `--algo merge_opt`: 18 sizes x 4 distributions,
@@ -129,8 +147,8 @@ rationale"; Step 2 is the bigger win at large `n`.
 | Date | Work |
 |---|---|
 | Fri 27 Nov | Toolchain checked, `merge_naive` passing `--test` (done) |
-| Sat 28 Nov | opt Step 1 passing `--test`, local naive-vs-opt comparison |
-| Sun 29 Nov | opt Step 2 passing `--test`, local comparison, design note for D |
+| Fri 27 Nov | opt Step 1 and Step 2 passing `--test` (done, ahead of schedule) |
+| Sat 28 - Sun 29 Nov | Design note for D |
 | Mon 30 Nov | PR `merge` -> `main` (when the user says to push); A/D run the final numbers + ncu on the RTX 4060 |
 | Tue 1 Dec | Slides, rehearse Q&A, help with the report |
 | Wed 2 Dec | Submission |
