@@ -3,7 +3,7 @@
 //
 // Same bottom-up merge sort and the same tie rule as merge_naive (equal keys
 // from the left run go first, so every output slot has one writer and the
-// sort is stable). Optimization, Step 1:
+// sort is stable). Two optimizations, each measured on its own:
 //
 // Step 1 -- block-local sort in shared memory.
 //   merge_naive spends its first log2(T) levels (w = 1 .. T/2) making full
@@ -14,6 +14,21 @@
 //   The last, partial tile is padded with UINT32_MAX. Because the sort is
 //   stable, the padding (which sits after every real key) stays behind any
 //   real UINT32_MAX keys and is simply not written back.
+//
+// Step 2 -- merge-path partitioning for the global levels (w >= T).
+//   In merge_naive every thread binary-searches the partner run in global
+//   memory: log2(w) dependent, scattered loads per key (up to 26), plus a
+//   scattered store. Here the output of each level is cut into tiles of T keys.
+//   - merge_partition: one thread per output tile finds, with one binary
+//     search along the merge-path diagonal, how many of the tile's keys come
+//     from run A (the rest come from B). Split points go to the workspace.
+//   - merge_tiles: one block per output tile loads its A slice and B slice
+//     coalesced into shared memory; each thread finds its own 8-key
+//     sub-diagonal in shared memory and merges 8 keys sequentially; the
+//     output tile is written back coalesced.
+//   Per level, global traffic is now about one coalesced read and one
+//   coalesced write per key, and all per-key searches run in shared memory.
+//   Tiles never cross a run boundary because 2w is a multiple of T.
 #include <cstdint>
 
 #include "cuda_check.cuh"
@@ -78,37 +93,105 @@ block_sort(const uint32_t* __restrict__ in, uint32_t* __restrict__ out, size_t n
     }
 }
 
-// ---- Global levels (w >= kTile): same kernel as merge_naive -----------------
-__global__ void merge_level(const uint32_t* __restrict__ in, uint32_t* __restrict__ out,
-                            size_t n, size_t w) {
-    size_t i = blockIdx.x * size_t(blockDim.x) + threadIdx.x;
-    if (i >= n) return;
+// ---- Step 2: merge-path partitioned global levels ---------------------------
 
-    size_t start = i & ~(2 * w - 1);
-    size_t mid   = min(start + w, n);
-    size_t end   = min(start + 2 * w, n);
-    uint32_t x = in[i];
+// Merge path with A priority on ties: the number of keys taken from A among
+// the first `diag` outputs of merge(A[0..la), B[0..lb)).
+template <typename Idx>
+__device__ __forceinline__ Idx merge_path(const uint32_t* a, Idx la, const uint32_t* b, Idx lb,
+                                          Idx diag) {
+    Idx lo = diag > lb ? diag - lb : 0;
+    Idx hi = diag < la ? diag : la;
+    while (lo < hi) {
+        Idx m = (lo + hi) >> 1;
+        if (a[m] <= b[diag - 1 - m]) lo = m + 1;  // a[m] is among the first diag outputs
+        else                         hi = m;
+    }
+    return lo;
+}
 
-    size_t pos = (i < mid) ? (i - start) + rank_in(in + mid, end - mid, x, true)
-                           : (i - mid) + rank_in(in + start, mid - start, x, false);
-    out[start + pos] = x;
+// Bounds of the merged run that contains global output position g at width w.
+struct Run { size_t start, mid, end; };
+__device__ __forceinline__ Run run_of(size_t g, size_t n, size_t w) {
+    size_t start = g & ~(2 * w - 1);
+    return {start, min(start + w, n), min(start + 2 * w, n)};
+}
+
+// One thread per output tile: split[t] = keys of tile t that come before it from A.
+__global__ void merge_partition(const uint32_t* __restrict__ in, uint32_t* __restrict__ split,
+                                size_t n, size_t w, size_t tiles) {
+    size_t t = blockIdx.x * size_t(blockDim.x) + threadIdx.x;
+    if (t >= tiles) return;
+    size_t g = t * kTile;
+    Run r = run_of(g, n, w);
+    split[t] = static_cast<uint32_t>(merge_path(in + r.start, r.mid - r.start,
+                                                in + r.mid, r.end - r.mid, g - r.start));
+}
+
+// One block per output tile of kTile keys.
+__global__ void __launch_bounds__(kThreads)
+merge_tiles(const uint32_t* __restrict__ in, uint32_t* __restrict__ out,
+            const uint32_t* __restrict__ split, size_t n, size_t w) {
+    __shared__ uint32_t s_in[kTile];
+    __shared__ uint32_t s_out[kTile];
+
+    size_t t = blockIdx.x;
+    size_t g = t * kTile;
+    Run r = run_of(g, n, w);
+    size_t la_run = r.mid - r.start;
+    size_t d0 = g - r.start;                        // tile's diagonal range in this run
+    size_t d1 = min(g + kTile, r.end) - r.start;
+    size_t a0 = split[t];
+    size_t a1 = (r.start + d1 == r.end) ? la_run : split[t + 1];
+    size_t b0 = d0 - a0, b1 = d1 - a1;
+    int la = static_cast<int>(a1 - a0);
+    int lb = static_cast<int>(b1 - b0);
+    int total = la + lb;
+
+    // Coalesced load: A slice then B slice, side by side in shared memory.
+    const uint32_t* ga = in + r.start + a0;
+    const uint32_t* gb = in + r.mid + b0;
+    for (int i = threadIdx.x; i < total; i += kThreads)
+        s_in[i] = (i < la) ? ga[i] : gb[i - la];
+    __syncthreads();
+
+    // Each thread merges kItems outputs starting at its own diagonal.
+    const uint32_t* sa = s_in;
+    const uint32_t* sb = s_in + la;
+    int d = min(static_cast<int>(threadIdx.x) * kItems, total);
+    int dend = min(d + kItems, total);
+    int ai = merge_path(sa, la, sb, lb, d);
+    int bi = d - ai;
+    for (; d < dend; ++d) {
+        bool take_a = (bi >= lb) || (ai < la && sa[ai] <= sb[bi]);
+        s_out[d] = take_a ? sa[ai++] : sb[bi++];
+    }
+    __syncthreads();
+
+    // Coalesced store.
+    for (int i = threadIdx.x; i < total; i += kThreads)
+        out[g + i] = s_out[i];
 }
 
 size_t merge_opt_ws(size_t n) {
-    return n * sizeof(uint32_t);  // second buffer for the ping-pong
+    // Second key buffer for the ping-pong, then one split point per output tile.
+    return n * sizeof(uint32_t) + (div_up(n, kTile) + 1) * sizeof(uint32_t);
 }
 
 void merge_opt_run(uint32_t* d_keys, size_t n, void* d_workspace) {
     uint32_t* src = d_keys;
     uint32_t* dst = static_cast<uint32_t*>(d_workspace);
+    uint32_t* split = static_cast<uint32_t*>(d_workspace) + n;
+    size_t tiles = div_up(n, kTile);
 
-    block_sort<<<static_cast<unsigned>(div_up(n, kTile)), kThreads>>>(src, dst, n);
+    block_sort<<<static_cast<unsigned>(tiles), kThreads>>>(src, dst, n);
     CUDA_CHECK_LAUNCH();
     { uint32_t* t = src; src = dst; dst = t; }
 
-    unsigned grid = static_cast<unsigned>(div_up(n, 256));
     for (size_t w = kTile; w < n; w *= 2) {
-        merge_level<<<grid, 256>>>(src, dst, n, w);
+        merge_partition<<<static_cast<unsigned>(div_up(tiles, 256)), 256>>>(src, split, n, w, tiles);
+        CUDA_CHECK_LAUNCH();
+        merge_tiles<<<static_cast<unsigned>(tiles), kThreads>>>(src, dst, split, n, w);
         CUDA_CHECK_LAUNCH();
         uint32_t* t = src; src = dst; dst = t;
     }
