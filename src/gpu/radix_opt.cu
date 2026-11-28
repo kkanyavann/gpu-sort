@@ -37,7 +37,7 @@
 
 namespace {
 
-constexpr int kBits = 4;                 // Step 1: 4 bits/pass (8 passes)
+constexpr int kBits = 8;                 // Step 2 (Step 1 used 4)
 constexpr int kRadix = 1 << kBits;       // digit values per pass
 constexpr int kThreads = 256;            // block_exclusive_scan needs exactly 256
 constexpr int kWarps = kThreads / 32;
