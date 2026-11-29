@@ -146,6 +146,42 @@ with a message instead of crashing.
 
 ## Profiling
 
+`scripts/profile.py` runs Nsight Systems and Nsight Compute on the sorts of one
+profiling round, collects the metrics used in the report and zips everything
+with the machine specs (Role A runs it on the benchmark machine and sends the
+zip to Role D):
+
+```bash
+python scripts/profile.py --round 1      # radix_naive, merge_naive
+python scripts/profile.py --round 2      # radix_opt, merge_opt
+python scripts/profile.py --round 3      # all four + thrust (final before/after)
+python scripts/profile.py --only radix_naive --ncu-n 1048576   # one sort, ad hoc
+```
+
+Output: `profiles/round<R>_<time>.zip` with the `.ncu-rep` / `.nsys-rep` files,
+raw CSVs, `summary.md` (one row per kernel launch: time, DRAM throughput,
+achieved occupancy, active threads per warp, global store sectors per request,
+atomics, shared-memory bank conflicts) and `machine.txt`. The tools are found
+on `PATH` or set with `NCU=...` / `NSYS=...`. On Windows, first allow GPU
+performance counters: NVIDIA Control Panel → Desktop → Enable Developer
+Settings → Developer → Manage GPU Performance Counters → *Allow access to all
+users*.
+
+## Analysis and figures
+
+```bash
+pip install pandas matplotlib tabulate
+python analysis/analyze.py results/bench_*.csv --out figures/
+```
+
+Writes `summary.md` (correctness check, crossover points, speedup table),
+`medians.csv`, `crossover.csv`, `speedup_table.csv` and the report figures
+`fig_runtime`, `fig_speedup`, `fig_opt`, `fig_dist` (PDF and PNG, sized for an
+IEEE column). The crossover point is the smallest tested n where the GPU sort
+is faster and stays faster for every larger n.
+
+### Manual profiling
+
 Profile one sort at one size, without the correctness check:
 
 ```powershell
@@ -170,7 +206,8 @@ src/
   cpu/cpu_sorts.cpp std::sort, CPU radix (4 bits/pass), CPU bottom-up merge
   gpu/thrust_sort.cu
   gpu/radix_naive.cu, radix_opt.cu, merge_naive.cu, merge_opt.cu
-scripts/            run_all.ps1, run_all.sh
+scripts/            run_all.ps1, run_all.sh, profile.py (Nsight, Role D)
+analysis/           analyze.py (medians, crossover, figures)
 results/            benchmark CSVs and environment logs
 ```
 
