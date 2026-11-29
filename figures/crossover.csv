@@ -1,0 +1,19 @@
+gpu,vs_cpu,timing,crossover_n,log2_n,note
+thrust,std_sort,kernel,4096,12.0,previous tested n=2048
+thrust,std_sort,e2e,4096,12.0,previous tested n=2048
+radix_naive,std_sort,kernel,8192,13.0,previous tested n=4096
+radix_naive,std_sort,e2e,16384,14.0,previous tested n=8192
+radix_naive,cpu_radix,kernel,65536,16.0,previous tested n=32768
+radix_naive,cpu_radix,e2e,65536,16.0,previous tested n=32768
+radix_opt,std_sort,kernel,8192,13.0,previous tested n=4096
+radix_opt,std_sort,e2e,8192,13.0,previous tested n=4096
+radix_opt,cpu_radix,kernel,16384,14.0,previous tested n=8192
+radix_opt,cpu_radix,e2e,32768,15.0,previous tested n=16384
+merge_naive,std_sort,kernel,4096,12.0,previous tested n=2048
+merge_naive,std_sort,e2e,8192,13.0,previous tested n=4096
+merge_naive,cpu_merge,kernel,4096,12.0,previous tested n=2048
+merge_naive,cpu_merge,e2e,8192,13.0,previous tested n=4096
+merge_opt,std_sort,kernel,4096,12.0,previous tested n=2048
+merge_opt,std_sort,e2e,8192,13.0,previous tested n=4096
+merge_opt,cpu_merge,kernel,4096,12.0,previous tested n=2048
+merge_opt,cpu_merge,e2e,4096,12.0,previous tested n=2048

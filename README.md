@@ -83,8 +83,38 @@ come out several times slower. Results go to `results/bench_<date>.csv`, and the
 command line and GPU details go to `results/bench_<date>.csv.env.txt`.
 For a quicker run: `scripts\run_all.ps1 -MaxLog2 24`.
 
-Before the final run: plug in the laptop, set the power mode to best
-performance, and close other programs that use the GPU.
+Before the final run: plug in the laptop, set the Windows power mode to
+*Best performance* (Settings → System → Power & battery), set NitroSense to
+Performance, and close other programs that use the GPU. The power mode matters:
+in *Best power efficiency* the CPU sorts ran about 30–34% slower, while the
+GPU times did not change.
+
+### Final results (report numbers)
+
+The numbers in the report come from one run on 30 Nov 2026, commit `d843e3c`,
+RTX 4060 Laptop GPU, Windows power mode *Best performance*, on AC power:
+
+| File | Contents |
+|---|---|
+| `results/bench_20261130_0013.csv` | full benchmark, 2^10..2^27, all distributions, every rep |
+| `results/bench_20261130_0013.csv.env.txt`, `.nvidia-smi.txt`, `.nvcc.txt` | command lines, GPU, driver and CUDA versions |
+| `profiles/round3_20261130_0025.zip` | profiling round 3 (all four GPU sorts + Thrust), same build |
+| `figures/` | `analysis/analyze.py` output for that CSV |
+
+**Changes from earlier numbers.** If you copied numbers or figures from a run
+before 30 Nov, replace them with the files above:
+
+1. **Thrust timing.** `thrust::sort` no longer calls `cudaMalloc`/`cudaFree`
+   inside the timed region (custom allocator, see Timing method). Its
+   `kernel_ms` is lower than in early runs and is now timed the same way as our
+   own sorts. An Nsight Systems trace confirms that all allocations happen
+   before the first sort kernel and all frees after the last one.
+2. **GPU reps.** GPU sorts now use 10 timed reps after 3 warm-ups (was 5 after
+   1), in a separate pass from the CPU sorts (see above). Medians at
+   2^20..2^24 changed by up to several times where the old runs had slow reps.
+3. **CPU power mode.** Earlier runs used the *Best power efficiency* mode, so
+   their CPU times are about 1.5× too slow and every speedup against a CPU
+   baseline was too high.
 
 ### Timing method
 
@@ -95,8 +125,9 @@ performance, and close other programs that use the GPU.
   device-to-host copy, using pinned host memory.
 - **CPU**: `std::chrono::steady_clock` around the sort. There is no transfer,
   so `kernel_ms` equals `e2e_ms`.
-- Each case runs 1 untimed warm-up, then 5 timed runs for GPU sorts and 3 for
-  CPU sorts. The console shows the median; the CSV keeps every run.
+- `bench` defaults: 1 untimed warm-up, then 5 timed runs for GPU sorts and 3
+  for CPU sorts. `run_all` uses 3 warm-ups and 10 timed runs for GPU sorts.
+  The console shows the median; the CSV keeps every run.
 - Every timed run is also checked against `std::sort`.
 - Inputs are generated with SplitMix64 from a fixed seed (42), so every machine
   sorts the same keys.
@@ -165,7 +196,15 @@ Output: `profiles/round<R>_<time>.zip` with the `.ncu-rep` / `.nsys-rep` files,
 raw CSVs, `summary.md` (one row per kernel launch: time, DRAM throughput,
 achieved occupancy, active threads per warp, global store sectors per request,
 atomics, shared-memory bank conflicts) and `machine.txt`. The tools are found
-on `PATH` or set with `NCU=...` / `NSYS=...`. On Windows, first allow GPU
+on `PATH` or set with `NCU=...` / `NSYS=...`. On Windows, `ncu` is usually on
+`PATH` but `nsys` is not, so set it first (adjust the version folder):
+
+```powershell
+$env:NSYS = "C:\Program Files\NVIDIA Corporation\Nsight Systems 2026.1.3\target-windows-x64\nsys.exe"
+python scripts/profile.py --round 3
+```
+
+Also on Windows, first allow GPU
 performance counters: NVIDIA Control Panel → Desktop → Enable Developer
 Settings → Developer → Manage GPU Performance Counters → *Allow access to all
 users*.
