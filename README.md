@@ -76,7 +76,10 @@ powershell -ExecutionPolicy Bypass -File scripts\run_all.ps1     # Windows
 
 The script builds, runs `--test`, saves `nvidia-smi` and `nvcc --version`
 output, then benchmarks every implemented sort on sizes 2^10 to 2^27 and all
-four distributions. Results go to `results/bench_<date>.csv`, and the exact
+four distributions. CPU sorts (3 reps, 1 warm-up) and GPU sorts (10 reps,
+3 warm-ups) run as two separate passes into the same CSV: in one mixed pass the
+GPU idles during the long CPU sorts, lowers its clocks, and the first GPU reps
+come out several times slower. Results go to `results/bench_<date>.csv`, and the exact
 command line and GPU details go to `results/bench_<date>.csv.env.txt`.
 For a quicker run: `scripts\run_all.ps1 -MaxLog2 24`.
 
