@@ -1,0 +1,24 @@
+% Owner: B (Ratchapol). About 0.75 to 1 page. Start with \subsection, not \section
+% (main.tex already opens "Section III, GPU Sort Design").
+%
+% What to cover (grading: "maps work to threads and blocks", "optimization and its rationale"):
+%   1. radix_naive: 4 bits/pass, 8 passes, 1 key per thread, 256 threads/block;
+%      histogram_naive (global atomicAdd), exclusive_scan, scatter_naive.
+%   2. The bottlenecks you expected, then radix_opt step 1 (4096-key tiles,
+%      per-warp shared-memory histograms, local sort before the scatter) and
+%      step 2 (8-bit digits, 4 passes). Give the reason for each change.
+%   3. Shared memory per block (~27 KiB) and why 16-bit digits do not fit.
+%   A small figure or pseudo-code of one pass helps readers who don't know radix sort.
+%
+% Keep the measured numbers for Section IV (D writes them there), or quote only these,
+% which come from the final data (docs/profile_findings.md, ncu at n = 2^24, uniform):
+%   histogram_naive = 62% of naive time; 4.19 M global atomic requests -> 0 in radix_opt
+%   scatter store sectors/request 16.2 (naive) -> 6.6 (opt); DRAM traffic 1661 -> 812 MB
+%   benchmark, n = 2^27 uniform, kernel only: 130.5 ms -> 51.5 ms (2.53x)
+% Do NOT use the Tesla T4 numbers from radix_sort_design.md in the report.
+% Cite: Satish et al. \cite{satish2009}, Merrill and Grimshaw \cite{merrill2011},
+% Onesweep \cite{adinets2022} (references.tex already has them).
+% Style: no em dashes, no "it's not X, it's Y". Explain terms simply.
+\subsection{GPU Radix Sort}
+\label{sec:radix}
+\textcolor{red}{[Section III-A from B goes here.]}

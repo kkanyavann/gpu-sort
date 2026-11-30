@@ -1,0 +1,65 @@
+% CPE393 final report, IEEE two-column conference format (template 06/27/2024).
+% Build on Overleaf: upload the whole report/ folder, main document = main.tex.
+%
+% Section owners (see GPU_FinalPJ_Plan.pdf, section 6):
+%   Abstract, I, IV, V, references, layout ... D (Jiraphan)
+%   II  Baseline and Experimental Method  ... A (Kanyavan)  -> sections/02_method.tex
+%   III-A GPU Radix Sort                  ... B (Ratchapol) -> sections/03a_radix.tex
+%   III-B GPU Merge Sort                  ... C (Nipitpon)  -> sections/03b_merge.tex
+%
+% Every number must come from the final run listed in README "Final results":
+%   results/bench_20261130_0013.csv, figures/, profiles/round3_20261130_0025.zip,
+%   profiles/supplement_20261130_0056/ (ncu --set full at 2^24).
+%
+% Style rules for everyone: no em dashes (no "---"), no "it's not X, it's Y" lines,
+% plain words a non-GPU reader can follow. Use "to" for ranges in prose.
+
+\documentclass[conference]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}   % needed by Section II tables
+\usepackage{url}
+
+\graphicspath{{figures/}}
+
+\begin{document}
+
+\title{GPU-Accelerated Parallel Sorting:\\Radix Sort vs.\ Merge Sort}
+
+% Order follows the roles A, B, C, D. The repository link is also in Section I.
+\newcommand{\kmutt}{\textit{Dept.\ of Computer Engineering}\\\textit{King Mongkut's University of Technology Thonburi}\\Bangkok, Thailand}
+\author{
+\IEEEauthorblockN{Kanyavan Tayaniphan}
+\IEEEauthorblockA{\kmutt\\66070501004}
+\and
+\IEEEauthorblockN{Ratchapol Mankongdee}
+\IEEEauthorblockA{\kmutt\\66070501089}
+\and
+\IEEEauthorblockN{Nipitpon Pakmaruek}
+\IEEEauthorblockA{\kmutt\\66070501077}
+\and
+\IEEEauthorblockN{Jiraphan Sakpisuttipong}
+\IEEEauthorblockA{\kmutt\\66070501009}
+}
+
+\maketitle
+
+\input{sections/00_abstract}
+\input{sections/01_intro}
+\input{sections/02_method}
+
+\section{GPU Sort Design}
+\label{sec:design}
+\input{sections/03a_radix}
+\input{sections/03b_merge}
+
+\input{sections/04_results}
+\input{sections/05_conclusion}
+
+\input{sections/references}
+
+\end{document}

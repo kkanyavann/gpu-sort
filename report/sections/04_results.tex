@@ -1,0 +1,209 @@
+% Owner: D. Sources: results/bench_20261130_0013.csv (via figures/*.csv),
+% profiles/round3_20261130_0025.zip (ncu, n = 2^22), profiles/supplement_20261130_0056 (ncu --set full, n = 2^24).
+\section{Results and Analysis}
+\label{sec:results}
+
+All times are medians of the final run described in Section~II: 10 timed runs
+per GPU case and 3 per CPU case, uniform random keys unless stated otherwise.
+\emph{Kernel} time covers only the sort on data already in GPU memory.
+\emph{End-to-end} time adds the copy to the GPU and the copy back. All 4248
+timed runs produced output identical to \texttt{std::sort}. For GPU cases with
+at least $2^{16}$ keys, the median spread between the 10 runs (standard
+deviation over mean) is 0.9\,\%.
+
+Profiler numbers come from Nsight Compute at $n=2^{24}$ (and $2^{22}$ where
+marked). The profiler runs each kernel alone, with clocks fixed and caches
+flushed, so its kernel times differ from the benchmark medians by up to
+21\,\%. We use them to compare kernels within one profile, and the benchmark
+for speedups.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{fig_runtime}
+\caption{Median sort time against input size, uniform random 32-bit keys, RTX
+4060 Laptop GPU and Ryzen 7 7840HS (one core). Left: end-to-end GPU time,
+including the copies to and from the GPU. Right: GPU kernel time only. CPU
+times are the same in both panels. Both axes are logarithmic.}
+\label{fig:runtime}
+\end{figure*}
+
+\subsection{Runtime and the crossover point}
+Fig.~\ref{fig:runtime} shows every sort from $2^{10}$ to $2^{27}$ keys. For
+large inputs all lines rise at almost the same slope, so the gap between CPU
+and GPU stays roughly constant. From $2^{18}$ keys upward, the GPU kernels are
+29 to 510 times faster than \texttt{std::sort}. At $2^{27}$ keys
+\texttt{std::sort} needs 9403\,ms, the optimized radix sort 51.5\,ms (182
+times faster) and the optimized merge sort 111.1\,ms (85 times faster).
+
+For small inputs the GPU lines are flat. The naive radix sort needs between
+0.23 and 0.35\,ms for every size from $2^{10}$ to $2^{15}$ keys. At these sizes the GPU spends its
+time starting kernels. Each launch or memory operation costs about
+10\,\textmu s on this laptop, and the kernel time at $2^{10}$ keys is close to
+10\,\textmu s times the number of launches: 32 for the naive radix sort
+(8 passes of 4 operations), 12 for the optimized one, and 10 for the naive
+merge sort. The CPU needs only 0.014\,ms for the same input.
+Table~\ref{tab:crossover} lists where each GPU sort overtakes the CPU and stays
+ahead. Kernel time crosses over at 4096 or 8192 keys. With copies included,
+every GPU sort wins from 16384 keys on. Sorts that need fewer launches cross
+earlier.
+
+\begin{table}[t]
+\caption{Crossover point: smallest tested $n$ from which the GPU sort is
+faster than the CPU sort for every larger $n$ (uniform keys).}
+\label{tab:crossover}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{vs.\ \texttt{std::sort}} & \multicolumn{2}{c}{vs.\ same method on CPU} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+GPU sort & kernel & end-to-end & kernel & end-to-end \\
+\midrule
+\texttt{thrust::sort} & $2^{12}$ & $2^{12}$ & n/a & n/a \\
+Radix naive & $2^{13}$ & $2^{14}$ & $2^{16}$ & $2^{16}$ \\
+Radix optimized & $2^{13}$ & $2^{13}$ & $2^{14}$ & $2^{15}$ \\
+Merge naive & $2^{12}$ & $2^{13}$ & $2^{12}$ & $2^{13}$ \\
+Merge optimized & $2^{12}$ & $2^{13}$ & $2^{12}$ & $2^{12}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Cost of moving data}
+At $2^{27}$ keys the end-to-end time is 84\,ms longer than the kernel time for
+every GPU sort. That is 1\,GiB of data (512\,MiB each way) at 12.8\,GB/s over
+the PCIe bus. The copy time depends only on $n$, so it hurts the fastest sorts
+most. It is 62\,\% of the end-to-end time of the optimized radix sort and
+80\,\% for \texttt{thrust::sort}. With copies included, the optimized radix
+sort is 69 times faster than \texttt{std::sort} at $2^{27}$ keys, down from
+182. A GPU sort gives the biggest gain when the data is already on the GPU,
+for example as one step of a longer GPU computation.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{fig_opt}
+\caption{Kernel time of the naive and optimized versions of each GPU sort,
+uniform random keys. Both optimized versions are 2.5 times faster at
+$n=2^{27}$.}
+\label{fig:opt}
+\end{figure*}
+
+\begin{table}[t]
+\caption{Nsight Compute measurements of the naive and optimized sorts,
+$n=2^{24}$ uniform keys unless marked.}
+\label{tab:profile}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Metric & Naive & Optimized \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Radix sort}} \\
+Sort time in profiler (ms) & 15.7 & 7.0 \\
+Kernel launches & 40 & 20 \\
+DRAM traffic (MB) & 1661 & 812 \\
+Histogram kernel, share of time & 62\,\% & 17\,\% \\
+Global atomic requests & 4.19\,M & 0 \\
+Histogram, 16-value input (ms) & 35.5 & 1.2 \\
+Scatter: store sectors/request & 16.2 & 6.6 \\
+Scatter: occupancy & 88\,\% & 49\,\% \\
+Scatter: bank conflicts & 0.4\,M & 35.5\,M \\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Merge sort}} \\
+Sort time in profiler (ms) & 28.7 & 10.2 \\
+Kernel launches & 24 & 27 \\
+DRAM traffic (MB) & 3602 & 1670 \\
+Time per global level (\textmu s) & 513 to 2351 & 502 to 509 \\
+Merge kernel: store sectors/request & 7.7 & 4.0 \\
+Merge kernel: DRAM, \% of peak$^{*}$ & 32\,\% & 86\,\% \\
+Merge kernel: SM, \% of peak$^{*}$ & 86\,\% & 62\,\% \\
+Shared-memory bank conflicts & 0 & 129\,M \\
+\bottomrule
+\multicolumn{3}{@{}l}{$^{*}$Measured at $n=2^{22}$ (profiling round 3).}
+\end{tabular}
+\end{table}
+
+\subsection{Radix sort: what the optimization fixed}
+Fig.~\ref{fig:opt} (left) compares the two radix sorts and
+Table~\ref{tab:profile} gives the profiler evidence. Our project plan expected
+the scatter step, with its scattered writes, to be the main cost of the naive
+version. The profiler showed something else. The histogram kernel took 62\,\%
+of the time and the scatter 36\,\%. In the histogram kernel every thread adds 1
+to one of 16 counters in global memory with an atomic operation. The warps
+spent most of their time waiting for these memory operations to complete. The
+problem grows when many keys share a digit. On the input with only 16
+distinct values, the histogram time rose from 9.7 to 35.5\,ms, and the whole
+naive sort at $2^{27}$ keys took 307\,ms instead of 131\,ms. Sorted input slows
+it too (159\,ms), most likely because neighbouring keys in a sorted array
+share their high digits and therefore hit the same counter.
+
+The optimized version counts in shared memory, so it issues no global atomics
+at all. Its counting kernel takes 1.2\,ms on both random and 16-value input.
+Sorting each 4096-key tile in shared memory before writing it out brought the
+scatter from 16.2 to 6.6 sectors per store request. Using 8-bit digits halved
+the number of passes, and the measured DRAM traffic fell from 1661 to 812\,MB.
+Together these changes give a 2.5 times speedup at $2^{27}$ keys (130.5 to
+51.5\,ms), and the optimized sort is no slower on any of the four inputs.
+
+The local sort has its own price. The scatter kernel now takes 81\,\% of the
+time, has 35.5\,M shared-memory bank conflicts and an occupancy of 49\,\%.
+Each block uses about 27\,KB of shared memory, so only three blocks fit on one
+multiprocessor. This kernel uses only 22\,\% of the memory bandwidth (at
+$2^{22}$ keys), so it is
+limited by its on-chip work and its waits at barriers. A rough count of the key
+traffic shows the gap to \texttt{thrust::sort}. Our sort reads each key twice
+and writes it once per pass, 6.4\,GB in total at $2^{27}$ keys, which gives
+125\,GB/s over 51.5\,ms. Thrust uses the Onesweep method \cite{adinets2022},
+which reads each key once per pass. It moves about 4.8\,GB in 21.2\,ms, or
+230\,GB/s, close to the 250\,GB/s peak the profiler reports for this GPU.
+Thrust moves 25\,\% less data than our sort and moves it 1.8 times faster.
+
+\subsection{Merge sort: what the optimization fixed}
+In the naive merge sort, each level took longer than the one before, from
+513\,\textmu s at the first level to 2351\,\textmu s at the last. Each thread
+finds its output position with a binary search in the other run, and the runs
+double in length at every level, so the searches get longer. At $2^{22}$ keys
+the multiprocessors ran at 86\,\% of their peak throughput, while memory
+bandwidth use was only 32\,\%. The naive merge sort is limited by the
+instructions of these searches more than by memory. We had expected poorly
+coalesced loads from the searches, but the loads averaged 2.5 sectors per
+request, which is better than a plain coalesced read. Threads in one warp
+search the same run and start from the same middle element, so we think most
+of their loads hit the same addresses.
+
+The first optimization step sorts 2048-key tiles in shared memory, which
+replaces the first 11 levels. Alone it gave only 1.2 times (28.7 to 23.8\,ms in
+the profiler). The 11 levels it removed were the cheapest ones, 7.7\,ms in
+total, and the new kernel itself takes 2.8\,ms. The second step, merge path
+\cite{green2012,odeh2012}, splits each merge into equal 2048-key pieces and
+does the searching in shared memory. Every global level now takes 502 to
+509\,\textmu s, whatever the run length. The merge kernel reads and writes
+with 4.1 and 4.0 sectors per request and uses 86\,\% of the DRAM bandwidth, so
+it runs close to the speed of memory. Both steps together give 2.8 times in
+the profiler and 2.5 times in the benchmark at $2^{27}$ keys (275.1 to
+111.1\,ms). We had also predicted that the main stall would move from global
+memory to shared memory. It did not: waiting for global memory is still the
+top stall reason of the merge kernel. As expected, its shared memory has bank
+conflicts (117\,M). The tile sort now takes 28\,\% of the time and uses only
+10\,\% of the bandwidth, so it is the next part to speed up.
+
+\subsection{Radix sort or merge sort?}
+For large arrays of integers, radix sort is the better fit for the GPU. At
+$2^{27}$ keys the optimized radix sort is 2.2 times faster than the optimized
+merge sort. Radix sort makes four passes over the data for any $n$, while merge
+sort needs one pass per level, and the number of levels grows with $n$
+(13 global levels plus the tile sort at $2^{24}$). The measured DRAM traffic
+at $2^{24}$ is 812\,MB for radix sort and 1670\,MB for merge sort. For small
+arrays the order flips. Up to $2^{17}$ keys the optimized merge sort is faster
+(0.036\,ms against 0.117\,ms at $2^{10}$), because it needs fewer launches:
+one tile-sort kernel covers any input up to 2048 keys. Merge sort also has
+uses beyond this test. It works for any key type with a comparison function
+and keeps equal keys in their input order.
+
+The input order matters much more to the CPU than to the GPU. On sorted,
+reverse-sorted or 16-value input, \texttt{std::sort} runs 6 to 7.5 times faster
+than on random input, while the optimized GPU sorts change by less than
+20\,\%. The speedup therefore depends on the input. At $2^{27}$ keys, the
+optimized radix sort is 182 times faster than \texttt{std::sort} on random
+keys and 31 times faster on sorted keys.
