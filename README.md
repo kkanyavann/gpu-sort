@@ -31,10 +31,11 @@ answer three questions:
 | GPU | NVIDIA GeForce RTX 4060 Laptop GPU, 8 GB GDDR6 | Any NVIDIA GPU; about 2 GB free VRAM for 2^27 keys |
 | CPU / RAM | AMD Ryzen 7 7840HS, 16 GB | 8 GB RAM for 2^27 keys |
 | OS | Windows 11 | Windows 10/11 or Linux |
-| Software | CUDA Toolkit (nvcc, Thrust included), MSVC Build Tools | CUDA 11.6+ (for `-arch=native`), C++17 compiler |
+| Driver | NVIDIA 610.88 | A driver that supports the installed CUDA Toolkit |
+| Software | CUDA Toolkit 13.3 (nvcc, Thrust included), MSVC Build Tools | CUDA 11.6+ (for `-arch=native`), C++17 compiler |
 
-Fill in the exact driver and CUDA versions from `results/*.nvidia-smi.txt` and
-`results/*.nvcc.txt` before submission.
+The driver and CUDA versions are recorded with every run in `results/*.nvidia-smi.txt`
+and `results/*.nvcc.txt`.
 
 ## Build
 

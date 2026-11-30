@@ -1,11 +1,104 @@
-% Owner: A (Kanyavan). REPLACE THIS FILE with the Section II .tex Van sent.
-% It should start with \section{Baseline and Experimental Method}.
-% booktabs is already loaded in main.tex.
-% Section IV refers to "Section II" by number for: the CPU baselines, the
-% machine (RTX 4060 Laptop, Ryzen 7 7840HS, Windows 11, driver 610.88, CUDA 13.3),
-% the four input distributions, the std::sort correctness check, and the
-% kernel_ms / e2e_ms definitions (10 reps after 3 warm-ups for GPU, 3 reps for CPU,
-% medians reported).
+% Section II, Baseline and Experimental Method. Owner: A (Kanyavan).
+% Target length: about 0.75 page, so that Sections II and III together stay within 2.5 pages.
+% Every number below comes from the final run, gpu-sort commit 4492fa1:
+%   results/bench_20261130_0013.csv (+ .env.txt, .nvidia-smi.txt, .nvcc.txt)
 \section{Baseline and Experimental Method}
 \label{sec:method}
-\textcolor{red}{[Section II from A goes here.]}
+
+\subsection{Benchmark Harness}
+One program (\texttt{bench}) runs every sort, on the CPU and on the GPU,
+through the same interface: a sort receives an array of $n$ 32-bit unsigned
+integers and sorts it in place. The input, output and temporary buffers are
+allocated once per input size, before any timing starts, and GPU sorts may
+not allocate or free memory while they run. The measured time therefore
+covers only the sorting work. The library reference \texttt{thrust::sort}
+normally allocates its own temporary memory on every call, so we give it a
+custom allocator that hands it the harness buffer instead, and it is timed
+under the same rule as our own sorts.
+
+\subsection{Baselines}
+Three single-threaded CPU sorts are built into the same program:
+\begin{itemize}
+  \item \textbf{std::sort} from the C++ standard library, the general-purpose
+        baseline.
+  \item \textbf{CPU radix sort}, which sorts by 4 bits of the key at a time
+        (8 passes), the same digit size as our naive GPU radix sort.
+  \item \textbf{CPU merge sort}, which merges sorted runs of length 1, 2, 4,
+        \ldots{} until one run is left, the same structure as our naive GPU
+        merge sort.
+\end{itemize}
+Because each GPU algorithm has a CPU version with the same structure, we can
+tell how much of a speedup comes from the hardware and how much from the
+algorithm. On the GPU, \texttt{thrust::sort}~\cite{cccl}, which uses the
+Onesweep radix sort~\cite{adinets2022}, represents a well-tuned library.
+
+\subsection{Machine and Software}
+All reported numbers come from one machine and one run
+(Table~\ref{tab:setup}). The laptop was plugged in, set to the Windows
+\emph{Best performance} power mode, and ran no other GPU work. The power
+mode matters for the CPU baselines: in \emph{Best power efficiency} mode they
+ran 30--34\% slower, while the GPU times did not change.
+
+\begin{table}[t]
+\caption{Benchmark machine and software}
+\label{tab:setup}
+\centering
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+GPU       & NVIDIA RTX 4060 Laptop, 8\,GB GDDR6, 24 SMs, sm\_89 \\
+CPU       & AMD Ryzen 7 7840HS (baselines use one thread) \\
+RAM       & 16\,GB \\
+OS        & Windows 11 (build 26300) \\
+Driver    & NVIDIA 610.88 \\
+CUDA      & 13.3 (nvcc, Thrust/CUB from CCCL) \\
+Host compiler & MSVC 14.44 (VS 2022 Build Tools) \\
+Flags     & \texttt{nvcc -O3 -std=c++17 -arch=sm\_89} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Inputs}
+Keys are 32-bit unsigned integers from the SplitMix64
+generator~\cite{steele2014} with a fixed seed, so every run sorts exactly the
+same data. We use four distributions: \emph{uniform} (independent random
+keys); \emph{sorted} and \emph{reverse} (evenly spaced keys over the whole
+32-bit range, in ascending or descending order); and \emph{dup} (every key is
+one of 16 random values, so the input is full of duplicates). Input sizes are
+every power of two from $2^{10}$ to $2^{27}$ keys (4\,KB to 512\,MB).
+
+\subsection{Correctness}
+Every output is compared element by element with the result of
+\texttt{std::sort} on the same input. The keys are integers, so the two
+must match exactly. This check runs on every benchmark run. A separate test
+suite also sorts 18 awkward sizes, such as 1, 33, 1025 and 1\,000\,003, which
+are not powers of two or fall just past a block boundary, with all four
+distributions. All 576 test cases and all 4\,248 benchmark runs matched.
+
+\subsection{Timing}
+GPU time is measured with CUDA events~\cite{cudaguide}, timestamps that the
+GPU records itself, in two ways:
+\begin{itemize}
+  \item \textbf{Kernel-only} (\texttt{kernel\_ms}): the keys are already in
+        GPU memory and only the sort is timed.
+  \item \textbf{End-to-end} (\texttt{e2e\_ms}): also includes copying the
+        keys from main memory to the GPU and the sorted keys back, which is
+        the cost a program pays when its data starts on the CPU.
+\end{itemize}
+CPU sorts are timed with the C++ steady clock and need no copies, so their
+two times are equal. Each GPU case runs 3 untimed warm-ups and then 10 timed
+runs. Each CPU case runs 1 warm-up and 3 timed runs, because a single CPU
+sort takes up to 10\,s at $2^{27}$. We report the median of the timed runs.
+
+CPU and GPU sorts are measured in separate passes. When we first mixed them,
+the GPU sat idle during each long CPU sort and lowered its clock (down to
+630\,MHz against a 2\,580\,MHz maximum), which made some GPU runs 3 to
+16$\times$ slower than other runs of the same case. With separate passes and
+warm-ups, the medians at $2^{27}$ agree within 0.5\% across repeated runs.
+
+\subsection{Profiling}
+Kernel metrics come from Nsight Compute~\cite{nsightcompute} at $n = 2^{22}$
+and $2^{24}$, and timelines from Nsight Systems~\cite{nsightsystems} at
+$2^{24}$, on the same machine and build. One script
+(\texttt{scripts/run\_all.ps1}) repeats the whole benchmark, and the
+repository contains the raw results of every run.
