@@ -31,10 +31,11 @@ answer three questions:
 | GPU | NVIDIA GeForce RTX 4060 Laptop GPU, 8 GB GDDR6 | Any NVIDIA GPU; about 2 GB free VRAM for 2^27 keys |
 | CPU / RAM | AMD Ryzen 7 7840HS, 16 GB | 8 GB RAM for 2^27 keys |
 | OS | Windows 11 | Windows 10/11 or Linux |
-| Software | CUDA Toolkit (nvcc, Thrust included), MSVC Build Tools | CUDA 11.6+ (for `-arch=native`), C++17 compiler |
+| Driver | NVIDIA 610.88 | A driver that supports the installed CUDA Toolkit |
+| Software | CUDA Toolkit 13.3 (nvcc, Thrust included), MSVC Build Tools | CUDA 11.6+ (for `-arch=native`), C++17 compiler |
 
-Fill in the exact driver and CUDA versions from `results/*.nvidia-smi.txt` and
-`results/*.nvcc.txt` before submission.
+The driver and CUDA versions are recorded with every run in `results/*.nvidia-smi.txt`
+and `results/*.nvcc.txt`.
 
 ## Build
 
@@ -55,9 +56,13 @@ Both produce `bin/bench` (`bin\bench.exe` on Windows).
 
 ## Verify correctness
 
+```bat
+bin\bench.exe --test                      :: Windows (cmd or PowerShell), every implemented sort
+bin\bench.exe --test --algo radix_naive   :: one sort
+```
+
 ```bash
-bin/bench --test                      # every implemented sort
-bin/bench --test --algo radix_naive   # one sort
+bin/bench --test                          # Linux
 ```
 
 `--test` runs every sort on 18 sizes (1 to 2^20, including sizes that are not
@@ -156,6 +161,8 @@ radix,naive,1048576,uniform,0,1.234567,2.345678,1
 
 ## Command-line reference
 
+Shown in Linux form; on Windows type `bin\bench.exe` instead of `bin/bench`.
+
 ```
 bin/bench --list                 all sorts and whether they are implemented
 bin/bench --info                 GPU name, compute capability, VRAM, CUDA versions
@@ -213,8 +220,12 @@ users*.
 
 ```bash
 pip install pandas matplotlib tabulate
-python analysis/analyze.py results/bench_*.csv --out figures/
+python analysis/analyze.py results/bench_<date>.csv --out figures/
 ```
+
+Pass only the CSV of one run. `results/` already holds our final run
+(`bench_20261130_0013.csv`), so `results/bench_*.csv` would mix your run with
+ours and take the median over both machines.
 
 Writes `summary.md` (correctness check, crossover points, speedup table),
 `medians.csv`, `crossover.csv`, `speedup_table.csv` and the report figures
