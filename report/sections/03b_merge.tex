@@ -1,23 +1,68 @@
-% Owner: C (Nipitpon). About 0.75 to 1 page. Start with \subsection, not \section.
-%
-% What to cover:
-%   1. merge_naive: one launch per level, one thread per key, 256 threads/block,
-%      rank by binary search in the partner run (global memory), A-first tie rule.
-%   2. Expected bottlenecks, then merge_opt step 1 (block_sort: 2048-key tiles in
-%      shared memory, first 11 levels) and step 2 (merge path: merge_partition +
-%      merge_tiles). Give the reason for each change.
-%   A small figure of the merge-path split helps non-GPU readers.
-%
-% Measured numbers you may quote (docs/profile_findings.md, ncu at n = 2^24, uniform);
-% D uses the same ones in Section IV:
-%   naive per-level time 513 us (first level) -> 2351 us (last level), 24 levels
-%   merge_tiles 502 to 509 us for all 13 levels
-%   step 1 alone 1.2x, steps 1+2 2.8x (ncu); benchmark 2^27: 275.1 -> 111.1 ms (2.48x)
-% Predictions that did not hold (say so, no code changes needed):
-%   naive loads were 2.5 sectors/request (well coalesced), and merge_tiles' top
-%   stall is still long_scoreboard.
-% Cite: Merge Path \cite{green2012,odeh2012}, Satish et al. \cite{satish2009}.
-% Style: no em dashes, no "it's not X, it's Y". Explain terms simply.
+% Owner: C (Nipitpon).
+% Design and rationale only. Measured results are in Section IV (04_results.tex).
+% Numbers used here: code constants (src/gpu/merge_naive.cu, merge_opt.cu) and
+% docs/profile_findings.md (ncu, n = 2^24 uniform). No dev-machine numbers.
 \subsection{GPU Merge Sort}
 \label{sec:merge}
-\textcolor{red}{[Section III-B from C goes here.]}
+
+Both merge sorts work bottom-up. Level $k$ merges pairs of neighbouring sorted
+runs of length $w = 2^k$ into runs of length $2w$, until one run is left. Each
+level reads one buffer and writes the other, and the two buffers swap roles at
+every level. If the last level ends in the second buffer, one copy on the GPU
+brings the result back. When $n$ is not a power of two, the last run may have
+no partner, and it is copied unchanged.
+
+\subsubsection{Naive version}
+The naive sort launches one kernel per level, with one thread per key in blocks
+of 256 threads. Each thread places its own key directly. Take a key $x$ at
+index $i$ of the left run $A$, which starts at index $s$, and let $B$ be the
+right run. In the merged output, $x$ comes after the $i-s$ keys of $A$ before
+it and after every key of $B$ that is smaller than $x$. Its output position is
+therefore
+\begin{equation}
+  \mathrm{pos}(x) = s + (i - s) + \lvert\{\, b \in B : b < x \,\}\rvert ,
+  \label{eq:rank}
+\end{equation}
+and the count is found with a binary search in $B$. A key of $B$ is placed the
+same way, with a search in $A$ that also counts keys of $A$ equal to $x$. This
+rule puts equal keys from $A$ before equal keys from $B$. As a result every
+output position is written by exactly one thread, no atomic operations are
+needed, and the sort is stable.
+
+We expected three costs. First, every level is a full read and write of the
+array in global memory, and there are $\lceil\log_2 n\rceil$ levels, 24 at
+$2^{24}$ keys. Second, a binary search over a run of length $w$ takes
+$\log_2 w$ steps, and each step must wait for the previous load from global
+memory, so later levels should take longer. Third, the output position depends
+on the key, so we expected poorly coalesced loads and stores.
+Section~\ref{sec:results} compares these expectations with the profiler.
+
+\subsubsection{Optimization 1: tile sort in shared memory}
+The first 11 levels merge runs shorter than 2048 keys, yet each of them reads
+and writes the whole array in global memory. The kernel \texttt{block\_sort}
+gives each block a tile of 2048 keys (8 per thread). The block loads the tile
+into shared memory with coalesced reads, runs those 11 levels there with the
+same rule~\eqref{eq:rank}, and writes the sorted tile back once. The last tile
+is filled up with the largest possible key, which stays at the end because the
+sort is stable, and is not written back. The global levels then start at runs
+of 2048 keys, 13 levels at $2^{24}$ keys instead of 24.
+
+\subsubsection{Optimization 2: merge path}
+The remaining levels still do one binary search in global memory per key. The
+merge path method \cite{odeh2012,green2012} replaces these with one search per
+2048 keys of output. The first $d$ keys of a merged output always consist of
+the first $a$ keys of $A$ and the first $d - a$ keys of $B$, for one value of
+$a$, and a single binary search finds that $a$. For example, merging
+$A = (1, 4, 6, 9)$ and $B = (2, 3, 7, 8)$, the first $d = 4$ output keys
+$(1, 2, 3, 4)$ take $a = 2$ keys from $A$ and 2 from $B$. We cut the output of
+every level into pieces of 2048 keys. A small kernel, \texttt{merge\_partition},
+uses one thread per piece to find its value of $a$ and stores it. The kernel
+\texttt{merge\_tiles} then uses one block per piece. The block reads its part
+of $A$ and its part of $B$, together exactly 2048 keys, into shared memory with
+coalesced loads. Each thread finds its own start inside the piece with the
+same search, now in shared memory, merges 8 keys, and the block writes the
+piece back with coalesced stores. Every block does the same amount of work,
+whatever the run length, and each level reads and writes every key about once.
+At $2^{24}$ keys the optimized sort launches 27 kernels: one tile sort and two
+kernels for each of the 13 global levels. The extra memory is a list of
+split points, one per piece.
