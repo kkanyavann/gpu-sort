@@ -1,24 +1,95 @@
-% Owner: B (Ratchapol). About 0.75 to 1 page. Start with \subsection, not \section
-% (main.tex already opens "Section III, GPU Sort Design").
-%
-% What to cover (grading: "maps work to threads and blocks", "optimization and its rationale"):
-%   1. radix_naive: 4 bits/pass, 8 passes, 1 key per thread, 256 threads/block;
-%      histogram_naive (global atomicAdd), exclusive_scan, scatter_naive.
-%   2. The bottlenecks you expected, then radix_opt step 1 (4096-key tiles,
-%      per-warp shared-memory histograms, local sort before the scatter) and
-%      step 2 (8-bit digits, 4 passes). Give the reason for each change.
-%   3. Shared memory per block (~27 KiB) and why 16-bit digits do not fit.
-%   A small figure or pseudo-code of one pass helps readers who don't know radix sort.
-%
-% Keep the measured numbers for Section IV (D writes them there), or quote only these,
-% which come from the final data (docs/profile_findings.md, ncu at n = 2^24, uniform):
-%   histogram_naive = 62% of naive time; 4.19 M global atomic requests -> 0 in radix_opt
-%   scatter store sectors/request 16.2 (naive) -> 6.6 (opt); DRAM traffic 1661 -> 812 MB
-%   benchmark, n = 2^27 uniform, kernel only: 130.5 ms -> 51.5 ms (2.53x)
-% Do NOT use the Tesla T4 numbers from radix_sort_design.md in the report.
-% Cite: Satish et al. \cite{satish2009}, Merrill and Grimshaw \cite{merrill2011},
-% Onesweep \cite{adinets2022} (references.tex already has them).
-% Style: no em dashes, no "it's not X, it's Y". Explain terms simply.
+% Owner: B (Ratchapol). Drafted by C (Nipitpon) with B's permission; B to review.
+% Design and rationale only. Measured results are in Section IV (04_results.tex).
+% Numbers used here: code constants (src/gpu/radix_naive.cu, radix_opt.cu) and
+% docs/profile_findings.md where noted.
+% No T4 or dev-machine numbers.
 \subsection{GPU Radix Sort}
 \label{sec:radix}
-\textcolor{red}{[Section III-A from B goes here.]}
+
+Both radix sorts process the key from the lowest bits to the highest, one digit
+per \emph{pass}. Each pass must be \emph{stable}: keys with the same digit keep
+their order from the previous pass, otherwise the work of earlier passes would
+be lost. A pass has three steps (Table~\ref{tab:radix_pass}). The
+\emph{histogram} step counts, for every block of keys, how many keys have each
+digit value. The \emph{scan} step turns these counts into positions: an
+exclusive prefix sum gives, for each count, the sum of all counts before it.
+We store the counters digit by digit ([digit][block]), so a single prefix sum
+over the whole counter array tells every block where its keys with digit $d$
+start in the output. The \emph{scatter} step then moves every key to that
+position plus its rank among the keys of its block with the same digit. Both
+versions use the same scan kernel, a standard reduce-then-scan
+\cite{merrill2011}, so all differences come from the histogram and the scatter.
+The keys alternate between the input array and a second buffer, and an even
+number of passes leaves the result in the input array.
+
+\begin{table}[t]
+\caption{Kernels of one radix sort pass}
+\label{tab:radix_pass}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{0.15\columnwidth}p{0.39\columnwidth}p{0.39\columnwidth}@{}}
+\toprule
+Step & Naive (4 bits, 8 passes) & Optimized (8 bits, 4 passes) \\
+\midrule
+Histogram & 1 key per thread, 256 keys per block. One \texttt{atomicAdd}
+  in global memory per key. & 16 keys per thread, 4096 keys per block.
+  Per-warp counts in shared memory, one global write per counter. \\
+Scan & \multicolumn{2}{l}{Same prefix sum in both versions} \\
+Scatter & Rank inside the block, then each thread writes its key straight to
+  global memory. & Rank inside the tile, sort the tile by digit in shared
+  memory, then write neighbouring keys from neighbouring threads. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Naive version}
+The naive sort uses 4-bit digits, so each pass has 16 digit values and a 32-bit
+key needs 8 passes. Each thread handles one key, in blocks of 256 threads. In
+the histogram step every thread adds 1 to its block's counter for its digit
+with an atomic operation in global memory. In the scatter step each thread
+finds its rank among the earlier keys of its block with the same digit. Inside
+a warp, the instruction \texttt{\_\_match\_any\_sync} returns the threads that
+hold the same digit; counting those with a lower index gives the rank in the
+warp, and per-warp totals kept in shared memory add the keys of earlier warps.
+The thread then writes its key directly to its final position in global memory.
+
+We expected three costs. First, the 256 threads of a block add to only 16
+counters, so many atomic operations hit the same address and the hardware
+performs them one after another. Inputs with many equal keys should make this
+worse. Second, the 32 threads of a warp hold keys with up to 16 different
+digits, so a warp writes into up to 16 separate regions of the output and the
+stores are poorly coalesced. Third, each of the 8 passes reads every key twice
+(histogram and scatter) and writes it once. Section~\ref{sec:results} shows which of these
+costs the profiler found.
+
+\subsubsection{Optimization 1: tiles, shared-memory counting, local sort}
+Each block now owns a \emph{tile} of 4096 keys: 256 threads with 16 keys each.
+Larger tiles mean 16 times fewer counters to scan. The histogram kernel counts
+in shared memory, with a separate set of counters for each warp, so atomic
+operations stay on the chip and threads of different warps do not compete. At
+the end the block adds up the warp counters and writes one value per digit to
+global memory. There are no global atomic operations left, and the counters no
+longer need to be cleared before each pass.
+
+The scatter kernel computes the same stable rank as before, now over the whole
+tile, in 16 rounds of 256 keys. It then uses these ranks to place the tile's
+keys in shared memory in digit order, a small counting sort inside the block.
+In the final step thread $j$ writes the $j$-th key of this sorted tile. Keys
+with the same digit go to consecutive output addresses, so neighbouring threads
+write neighbouring addresses and the stores are coalesced. Satish et
+al.~\cite{satish2009} use the same idea of sorting locally before the scatter.
+
+\subsubsection{Optimization 2: 8-bit digits}
+With 8-bit digits each pass sorts by twice as many bits, so the sort needs
+4 passes instead of 8 and reads and writes the keys half as often. Each tile
+now needs 256 counters instead of 16. Because the tiles are 16 times larger
+than the naive blocks, the counter array stays the same size, $n/16$ entries.
+The cost is shared memory. The scatter kernel keeps the 4096-key tile (16\,KiB),
+the per-warp counts for 256 digits (8\,KiB) and a few small tables, about
+27\,KiB per block. This is why we stop at 8 bits: 16-bit digits would need
+65\,536 counters per warp, 256\,KiB each, far more than the 48\,KiB of shared
+memory a block can use. With 27\,KiB per block, at most three blocks fit on one
+multiprocessor at a time, which limits occupancy to about 50\,\%.
+Section~\ref{sec:results} shows the effect of both changes together; we did not
+profile the first optimization alone on the benchmark machine.
