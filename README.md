@@ -56,9 +56,13 @@ Both produce `bin/bench` (`bin\bench.exe` on Windows).
 
 ## Verify correctness
 
+```bat
+bin\bench.exe --test                      :: Windows (cmd or PowerShell), every implemented sort
+bin\bench.exe --test --algo radix_naive   :: one sort
+```
+
 ```bash
-bin/bench --test                      # every implemented sort
-bin/bench --test --algo radix_naive   # one sort
+bin/bench --test                          # Linux
 ```
 
 `--test` runs every sort on 18 sizes (1 to 2^20, including sizes that are not
@@ -157,6 +161,8 @@ radix,naive,1048576,uniform,0,1.234567,2.345678,1
 
 ## Command-line reference
 
+Shown in Linux form; on Windows type `bin\bench.exe` instead of `bin/bench`.
+
 ```
 bin/bench --list                 all sorts and whether they are implemented
 bin/bench --info                 GPU name, compute capability, VRAM, CUDA versions
@@ -214,8 +220,12 @@ users*.
 
 ```bash
 pip install pandas matplotlib tabulate
-python analysis/analyze.py results/bench_*.csv --out figures/
+python analysis/analyze.py results/bench_<date>.csv --out figures/
 ```
+
+Pass only the CSV of one run. `results/` already holds our final run
+(`bench_20261130_0013.csv`), so `results/bench_*.csv` would mix your run with
+ours and take the median over both machines.
 
 Writes `summary.md` (correctness check, crossover points, speedup table),
 `medians.csv`, `crossover.csv`, `speedup_table.csv` and the report figures
