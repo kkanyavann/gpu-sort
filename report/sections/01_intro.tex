@@ -1,0 +1,71 @@
+% Owner: D.
+\section{Introduction}
+\label{sec:intro}
+
+Sorting puts a list of values in order. Databases sort rows before they join
+tables, search engines sort results by score, and graphics programs sort
+objects by depth. On our test laptop, the C++ library sort
+(\texttt{std::sort}) needs 9.4 seconds for 134 million random 32-bit integers
+on one CPU core. A GPU has thousands of small cores, so it should be able to
+split that work. Three costs work against it. The data has to be copied to the GPU
+and back. Every GPU function call (a \emph{kernel launch}) has a fixed start-up
+time. And a GPU program is only fast when its threads read and write memory in
+a regular way.
+
+We study two sorting methods that use the GPU in different ways
+\cite{knuth1998}. \emph{Radix sort} never compares two keys. It looks at a few
+bits of each key at a time (a \emph{digit}), counts how many keys have each
+digit value, and uses those counts to move every key to its place. It repeats
+this for each digit, from the lowest bits to the highest. \emph{Merge sort}
+starts from sorted runs of length one and merges pairs of neighbouring runs
+until one run is left. Each round of merging is called a \emph{level}, and an
+array of $n$ keys needs $\lceil\log_2 n\rceil$ levels.
+
+We wrote each method twice in CUDA \cite{cudaguide}. The naive version is the
+direct translation of the algorithm. The optimized version changes the parts
+that the profiler showed to be slow. We compare all four against
+single-threaded CPU versions of the same algorithms, against
+\texttt{std::sort}, and against \texttt{thrust::sort} from NVIDIA's CUDA
+libraries \cite{cccl}, on inputs from $2^{10}$ to $2^{27}$ keys. The project
+answers three questions:
+\begin{enumerate}
+\item At what input size does the GPU start to beat the CPU, and why there?
+\item Which of the two methods suits the GPU better, and under which conditions?
+\item What slowed down each naive version, and how much did each optimization
+gain? We answer this one with profiler measurements.
+\end{enumerate}
+
+\subsection{GPU terms used in this paper}
+A \emph{kernel} is a function that runs on the GPU. It runs as many
+\emph{threads}, grouped into \emph{blocks}; the hardware runs each group of
+32 threads in a block, a \emph{warp}, in lockstep. \emph{Global memory} is the
+GPU's main memory (8\,GB on our GPU). It is large but far from the cores.
+\emph{Shared memory} is a small on-chip memory (48\,KB per block here) that
+the threads of one block can share; it is much faster. A memory access by a
+warp is \emph{coalesced} when the 32 threads touch neighbouring addresses, so
+the hardware can serve them with few 32-byte \emph{sectors}. For 4-byte keys,
+4 sectors per request is ideal and 32 is the worst case. An \emph{atomic}
+operation lets many threads add to the same counter safely; when they hit the
+same address at once, the hardware does the updates one after another.
+\emph{Occupancy} is the share of the GPU's thread slots that hold active warps.
+We used Nsight Compute \cite{nsightcompute} to measure these quantities for
+every kernel.
+
+\subsection{Summary of results}
+On 134 million uniform random keys, the optimized radix sort takes 51.5\,ms and
+the optimized merge sort 111\,ms on the GPU, excluding data transfer. That is
+182 and 85 times faster than \texttt{std::sort}. Each optimization made its
+sort about 2.5 times faster than the naive version. For small inputs the GPU
+loses: below a few thousand keys, the fixed cost of launching kernels is larger
+than the whole CPU sort. Radix sort is the better choice for large arrays of
+integers: at $2^{27}$ keys it is 2.2 times faster than our merge sort. Our
+merge sort is faster up to $2^{17}$ keys, and it works for any key type that
+can be compared. \texttt{thrust::sort} is still 2.4 times faster than our best
+sort at $2^{27}$ keys.
+
+Section~II describes the CPU baselines, the test machine and how we measured.
+Section~III explains the design of both GPU sorts and their optimizations.
+Section~IV presents the results and the profiler evidence, and Section~V
+covers the limitations. The source code, benchmark data and profiler reports
+are at \url{https://github.com/kkanyavann/gpu-sort}.
+% TODO before submission: add the release tag, e.g. "(release v1.0)".

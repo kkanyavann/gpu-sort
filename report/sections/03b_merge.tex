@@ -1,0 +1,23 @@
+% Owner: C (Nipitpon). About 0.75 to 1 page. Start with \subsection, not \section.
+%
+% What to cover:
+%   1. merge_naive: one launch per level, one thread per key, 256 threads/block,
+%      rank by binary search in the partner run (global memory), A-first tie rule.
+%   2. Expected bottlenecks, then merge_opt step 1 (block_sort: 2048-key tiles in
+%      shared memory, first 11 levels) and step 2 (merge path: merge_partition +
+%      merge_tiles). Give the reason for each change.
+%   A small figure of the merge-path split helps non-GPU readers.
+%
+% Measured numbers you may quote (docs/profile_findings.md, ncu at n = 2^24, uniform);
+% D uses the same ones in Section IV:
+%   naive per-level time 513 us (first level) -> 2351 us (last level), 24 levels
+%   merge_tiles 502 to 509 us for all 13 levels
+%   step 1 alone 1.2x, steps 1+2 2.8x (ncu); benchmark 2^27: 275.1 -> 111.1 ms (2.48x)
+% Predictions that did not hold (say so, no code changes needed):
+%   naive loads were 2.5 sectors/request (well coalesced), and merge_tiles' top
+%   stall is still long_scoreboard.
+% Cite: Merge Path \cite{green2012,odeh2012}, Satish et al. \cite{satish2009}.
+% Style: no em dashes, no "it's not X, it's Y". Explain terms simply.
+\subsection{GPU Merge Sort}
+\label{sec:merge}
+\textcolor{red}{[Section III-B from C goes here.]}

@@ -25,6 +25,12 @@ Metrics below are per kernel, averaged over that kernel's launches.
 thread in a different sector. Stall values are ncu "warps stalled per issued
 instruction".
 
+ncu fixes the GPU clocks at base frequency and flushes the caches before every
+kernel (its defaults; `profile.py` does not change them), so whole-sort ncu times
+differ from the benchmark medians by up to 21% (radix_naive 15.7 ms in ncu vs
+12.9 ms in the benchmark at 2^24). Use ncu times to compare kernels with each
+other; use the benchmark CSV for speedups.
+
 ## Radix sort (B)
 
 Kernel time at n = 2^24, one sort:
@@ -38,7 +44,7 @@ Kernel time at n = 2^24, one sort:
 | Prediction (radix_sort_design.md) | Measured | Verdict |
 |---|---|---|
 | Stage 1: global atomic contention in `histogram_naive` | `histogram_naive` is **62%** of naive time (9.7 of 15.7 ms) on uniform; 4.2 M global atomics per sort; top stalls `drain` 92 and `long_scoreboard` 79 | ✅ Confirmed. It is the largest bottleneck, larger than the scatter |
-| Atomic stalls spike on `dup` input | `histogram_naive` goes from 9.7 ms (uniform) to 35.5 ms (dup), 3.6×; `drain` stall 92 → 155 | ✅ Confirmed |
+| Atomic stalls spike on `dup` input | `histogram_naive` goes from 9.7 ms (uniform) to 35.5 ms (dup), 3.6×; `drain` stall 92 → 414 (average of the 8 launches; 155 in the first pass, up to 476 later); histogram is 87% of naive time on dup | ✅ Confirmed |
 | radix_opt Stage 1 uses shared-memory atomics, insensitive to `dup` | 0 global atomics; `count_tiles` 1.20 ms on both uniform and dup | ✅ Confirmed |
 | Stage 3: naive scatter stores poorly coalesced | `scatter_naive` stores: 16.2 sectors/request (uniform) | ✅ Confirmed |
 | radix_opt scatter stores near ideal (~4) after local sort | `scatter_tiles` stores: 6.6 (uniform), 4.9 (dup) | ✅ Mostly. Much better than 16.2, not quite 4 |
@@ -50,9 +56,14 @@ Not predicted, worth a sentence:
   in shared memory, and the main remaining inefficiency.
 - `count_tiles` writes its per-tile counters with 32 sectors/request. It is
   only 17% of radix_opt time, so it matters little.
-- Round 3 (n = 2^22) reported 10.9 store sectors/request for radix_opt. That
-  was an average over all kernels, including `count_tiles` (32). Use the
-  per-kernel value above.
+- The supplement `summary.md` table shows 10.9 store sectors/request for
+  radix_opt (10.7 on dup). That row averages all kernels, including
+  `count_tiles` (32). Use the per-kernel value above (round 3 per-kernel at
+  2^22 agrees: 6.57).
+- `scatter_tiles` uses only 22% of DRAM bandwidth (round 3, 2^22) while
+  `count_tiles` uses 85%. So `scatter_tiles` is limited by its shared-memory work
+  and barriers, not by DRAM. Its 49% occupancy matches about 27 KiB of shared
+  memory per block: 3 blocks of 256 threads fit per SM, 768 of 1536 thread slots.
 
 ## Merge sort (C)
 
@@ -68,11 +79,11 @@ Kernel time at n = 2^24, one sort:
 |---|---|---|
 | Naive time per level grows with `w` | 513 µs at the first level, 2,351 µs at the last (24 levels) | ✅ Confirmed |
 | Opt time per level about flat | `merge_tiles`: 502–509 µs for all 13 levels | ✅ Confirmed |
-| Naive is latency bound: top stall Long Scoreboard | `merge_level` top stall `long_scoreboard` (11.8) | ✅ Confirmed |
+| Naive is latency bound: top stall Long Scoreboard | `long_scoreboard` is the top stall in 21 of 24 levels (average 9.0; 11.8 is level 0 only). But round 3 (2^22) shows SM throughput 79–93% of peak in every level (85% time-weighted) and DRAM only 32% | ⚠️ Partly. The warps do wait on global loads, but the SMs are kept busy by the search instructions (`O(log w)` per key). Closer to instruction-bound than latency-bound |
 | Naive global loads poorly coalesced (binary search) | **2.5** sectors/request, i.e. better than coalesced | ❌ Not confirmed. Likely cause, not verified: the threads of a warp search the same partner run and their first probes hit the same addresses, so many loads are broadcasts |
 | Naive scattered stores | 7.7 sectors/request | ✅ Confirmed |
 | Opt global accesses close to ideal | `merge_tiles` loads 4.1, stores 4.0 | ✅ Confirmed |
-| Opt DRAM throughput higher | 126 → 164 GB/s (round 3 at 2^22: 32% → 51% of peak) | ✅ Confirmed |
+| Opt DRAM throughput higher | 126 → 164 GB/s (round 3 at 2^22: 32% → 51% of peak for the whole sort; `merge_tiles` alone 86%) | ✅ Confirmed. `merge_tiles` is now bandwidth bound |
 | Opt: lower Long Scoreboard, barrier / shared stalls instead | `merge_tiles` top stall still `long_scoreboard` (11.5) | ❌ Not confirmed |
 | Opt has shared-memory bank conflicts | 129 M (117 M in `merge_tiles`, 13 M in `block_sort`) | ✅ Confirmed |
 | Launches at 2^24: naive 24, opt 1 + 2×13 = 27 | 24 and 27 | ✅ Confirmed |
@@ -84,7 +95,15 @@ Not predicted, worth a sentence:
   of the 2.8× comes from step 2 (merge path), which makes the expensive late
   levels flat.
 - `merge_partition` has 28 load sectors/request and a very high
-  `long_scoreboard` stall (160), but it is only 8% of merge_opt time.
+  `long_scoreboard` stall (236 on average, 160 in the first launch), but it is
+  only 8% of merge_opt time.
+- In the first 5 naive levels (w = 1 to 16), only 16 to 21 of 32 threads per
+  warp are active (round 3, 2^22). Likely cause, not verified: one warp holds
+  threads from both runs A and B, which take different branches. From w = 32
+  on it is 29 to 32.
+- After step 2, `block_sort` is 28% of merge_opt time and uses 10% of DRAM
+  bandwidth (round 3). With `merge_tiles` near the bandwidth limit, it is the
+  next thing to speed up.
 
 ## Suggested use
 

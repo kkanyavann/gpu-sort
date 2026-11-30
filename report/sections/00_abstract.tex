@@ -1,0 +1,24 @@
+% Owner: D. IEEE rule: no math, symbols or footnotes in the abstract.
+\begin{abstract}
+Sorting a large array of numbers on one CPU core can take several seconds.
+We measured how much of that time a graphics processing unit (GPU) removes and
+what limits it. We wrote two GPU sorts in CUDA: a radix sort, which groups keys
+by their digits, and a merge sort, which compares keys. Each has a simple
+version and an optimized version. We timed them against single-threaded CPU
+sorts and the NVIDIA Thrust library on 32-bit integer keys, from about one
+thousand to 134 million keys, on an RTX 4060 Laptop GPU, and used the Nsight
+Compute profiler to find what slowed each kernel down. For 134 million random keys,
+the optimized radix sort runs in 51.5 ms on the GPU, 182 times faster than
+std::sort, and the optimized merge sort runs in 111 ms. Both optimizations made
+their sort about 2.5 times faster. In the simple radix sort, 62 percent of the
+time went to threads competing to update the same counters in GPU memory. In
+the simple merge sort, the binary searches got longer at every merge level.
+Every GPU sort beats std::sort from 16384 keys upward, even when the time to
+copy data to and from the GPU is counted. At the largest
+size, copying the data to the GPU and back takes 84 ms, which is longer than
+the optimized radix sort itself.
+\end{abstract}
+
+\begin{IEEEkeywords}
+CUDA, GPU, radix sort, merge sort, performance analysis, profiling
+\end{IEEEkeywords}
