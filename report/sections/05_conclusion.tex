@@ -30,4 +30,5 @@ different bottleneck in each naive sort: atomic updates to shared counters in
 radix sort, and binary searches that grew longer at each level in merge sort.
 Removing them made both sorts 2.5 times faster. \texttt{thrust::sort} remains
 2.4 times faster than our best version, because it reads each key once per
-pass where we read it twice, and it runs close to the memory's peak speed.
+pass where we read it twice, and by our estimate it moves data at about 90\,\%
+of the memory's peak speed.

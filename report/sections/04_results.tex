@@ -24,7 +24,7 @@ times are the same in both panels. Both axes are logarithmic.}
 Fig.~\ref{fig:runtime} shows every sort from $2^{10}$ to $2^{27}$ keys. For
 large inputs all lines rise at almost the same slope, so the gap between CPU
 and GPU stays roughly constant. From $2^{18}$ keys upward, the GPU kernels are
-29 to 510 times faster than \texttt{std::sort}. At $2^{27}$ keys
+30 to 510 times faster than \texttt{std::sort}. At $2^{27}$ keys
 \texttt{std::sort} needs 9403\,ms, the optimized radix sort 51.5\,ms (182
 times faster) and the optimized merge sort 111.1\,ms (85 times faster).
 
@@ -107,7 +107,7 @@ Scatter: bank conflicts & 0.4\,M & 35.5\,M \\
 Sort time in profiler (ms) & 28.7 & 10.2 \\
 Kernel launches & 24 & 27 \\
 DRAM traffic (MB) & 3602 & 1670 \\
-Time per global level (\textmu s) & 513 to 2351 & 502 to 509 \\
+Merge kernel per level (\textmu s) & 513 to 2351 & 502 to 509 \\
 Merge kernel: store sectors/request & 7.7 & 4.0 \\
 Merge kernel: DRAM, \% of peak$^{*}$ & 32\,\% & 86\,\% \\
 Merge kernel: SM, \% of peak$^{*}$ & 86\,\% & 62\,\% \\
@@ -147,12 +147,12 @@ traffic shows the gap to \texttt{thrust::sort}. Our sort reads each key twice
 and writes it once per pass, 6.4\,GB in total at $2^{27}$ keys, which gives
 125\,GB/s over 51.5\,ms. Thrust uses the Onesweep method \cite{adinets2022},
 which reads each key once per pass. It moves about 4.8\,GB in 21.2\,ms, or
-230\,GB/s, close to the 250\,GB/s peak the profiler reports for this GPU.
+about 225\,GB/s, close to the 250\,GB/s peak the profiler reports for this GPU.
 Thrust moves 25\,\% less data than our sort and moves it 1.8 times faster.
 
 \subsection{Merge sort: what the optimization fixed}
-In the naive merge sort, each level took longer than the one before, from
-513\,\textmu s at the first level to 2351\,\textmu s at the last, because the
+In the naive merge sort, the time per level grew from 513\,\textmu s at the
+first level to 2351\,\textmu s at the last, because the
 binary searches get longer as the runs double. At $2^{22}$ keys
 the multiprocessors ran at 86\,\% of their peak throughput, while memory
 bandwidth use was only 32\,\%. The naive merge sort is limited by the
@@ -165,7 +165,8 @@ of their loads hit the same addresses.
 The tile sort alone gave only 1.2 times (28.7 to 23.8\,ms in the profiler).
 The 11 levels it removed were the cheapest ones, 7.7\,ms in total, and the new
 kernel itself takes 2.8\,ms. With merge path \cite{green2012,odeh2012} added,
-every global level takes 502 to 509\,\textmu s, whatever the run length. The merge kernel reads and writes
+the merge kernel takes 502 to 509\,\textmu s at every global level, whatever
+the run length. The merge kernel reads and writes
 with 4.1 and 4.0 sectors per request and uses 86\,\% of the DRAM bandwidth, so
 it runs close to the speed of memory. Both steps together give 2.8 times in
 the profiler and 2.5 times in the benchmark at $2^{27}$ keys (275.1 to
@@ -173,7 +174,7 @@ the profiler and 2.5 times in the benchmark at $2^{27}$ keys (275.1 to
 memory to shared memory. It did not: waiting for global memory is still the
 top stall reason of the merge kernel. As expected, shared memory now has bank
 conflicts, 117\,M of the 129\,M in the merge kernel. The tile sort now takes 28\,\% of the time and uses only
-10\,\% of the bandwidth, so it is the next part to speed up.
+10\,\% of the bandwidth (at $2^{22}$ keys), so it is the next part to speed up.
 
 \subsection{Radix sort or merge sort?}
 For large arrays of integers, radix sort is the better fit for the GPU. At
@@ -189,7 +190,7 @@ uses beyond this test. It works for any key type with a comparison function
 and keeps equal keys in their input order.
 
 The input order matters much more to the CPU than to the GPU. On sorted,
-reverse-sorted or 16-value input, \texttt{std::sort} runs 6 to 7.5 times faster
+reverse-sorted or 16-value input, \texttt{std::sort} runs 5.8 to 7.5 times faster
 than on random input, while the optimized GPU sorts change by less than
 20\,\%. At $2^{27}$ keys the optimized radix sort is therefore 182 times
 faster than \texttt{std::sort} on random keys but 31 times faster on sorted
