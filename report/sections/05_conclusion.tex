@@ -26,7 +26,7 @@ Second, radix sort suits large integer arrays better, because it makes a
 fixed four passes over memory while merge sort makes one per level; at
 $2^{27}$ keys it is 2.2 times faster. Merge sort is faster up to $2^{17}$ keys
 and works for any key that can be compared. Third, the profiler found a
-different bottleneck in each naive sort: atomic updates to shared counters in
+different bottleneck in each naive sort: atomic updates to global counters in
 radix sort, and binary searches that grew longer at each level in merge sort.
 Removing them made both sorts 2.5 times faster. \texttt{thrust::sort} remains
 2.4 times faster than our best version, because it reads each key once per
