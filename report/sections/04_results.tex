@@ -122,10 +122,11 @@ Fig.~\ref{fig:opt} (left) compares the two radix sorts and
 Table~\ref{tab:profile} gives the profiler evidence. Of the three costs listed
 in Section~\ref{sec:radix}, our project plan expected the scattered writes to
 matter most. The profiler showed otherwise. The histogram kernel took 62\,\%
-of the time and the scatter 36\,\%, and in the histogram the warps spent most
-of their time waiting for the atomic additions to the 16 global counters. The
+of the time and the scatter 36\,\%. Its top stall was \emph{drain}, warps
+waiting for their atomic additions to the 16 global counters to finish. The
 problem grows when many keys share a digit. On the input with only 16
-distinct values, the histogram time rose from 9.7 to 35.5\,ms, and the whole
+distinct values, this stall grew five times and the histogram time rose from
+9.7 to 35.5\,ms, while the scatter did not slow down. The whole
 naive sort at $2^{27}$ keys took 307\,ms instead of 131\,ms. Sorted input slows
 it too (159\,ms), most likely because neighbouring keys in a sorted array
 share their high digits and therefore hit the same counter.
