@@ -40,7 +40,7 @@ A \emph{kernel} is a function that runs on the GPU. It runs as many
 \emph{threads}, grouped into \emph{blocks}; the hardware runs each group of
 32 threads in a block, a \emph{warp}, in lockstep. \emph{Global memory} is the
 GPU's main memory (8\,GB on our GPU). It is large but far from the cores.
-\emph{Shared memory} is a small on-chip memory (48\,KB per block here) that
+\emph{Shared memory} is a small on-chip memory (48\,KiB per block here) that
 the threads of one block can share; it is much faster. A memory access by a
 warp is \emph{coalesced} when the 32 threads touch neighbouring addresses, so
 the hardware can serve them with few 32-byte \emph{sectors}. For 4-byte keys,
@@ -52,20 +52,18 @@ We used Nsight Compute \cite{nsightcompute} to measure these quantities for
 every kernel.
 
 \subsection{Summary of results}
-On 134 million uniform random keys, the optimized radix sort takes 51.5\,ms and
-the optimized merge sort 111\,ms on the GPU, excluding data transfer. That is
-182 and 85 times faster than \texttt{std::sort}. Each optimization made its
-sort about 2.5 times faster than the naive version. For small inputs the GPU
-loses: below a few thousand keys, the fixed cost of launching kernels is larger
-than the whole CPU sort. Radix sort is the better choice for large arrays of
-integers: at $2^{27}$ keys it is 2.2 times faster than our merge sort. Our
-merge sort is faster up to $2^{17}$ keys, and it works for any key type that
-can be compared. \texttt{thrust::sort} is still 2.4 times faster than our best
-sort at $2^{27}$ keys.
+With the data already on the GPU, the optimized radix sort sorts 134 million
+keys 182 times faster than \texttt{std::sort}. Below a few thousand keys the
+CPU wins, because starting the GPU work costs more than the whole CPU sort.
+Radix sort suits large integer arrays and merge sort suits small ones. Each
+optimization made its sort about 2.5 times faster, and \texttt{thrust::sort}
+is still 2.4 times faster than our best sort.
 
-Section~II describes the CPU baselines, the test machine and how we measured.
-Section~III explains the design of both GPU sorts and their optimizations.
-Section~IV presents the results and the profiler evidence, and Section~V
-covers the limitations. The source code, benchmark data and profiler reports
-are at \url{https://github.com/kkanyavann/gpu-sort}.
-% TODO before submission: add the release tag, e.g. "(release v1.0)".
+Section~\ref{sec:method} describes the baselines, the test machine and how we
+measured. Section~\ref{sec:design} explains the design of both GPU sorts.
+Section~\ref{sec:results} presents the results with profiler evidence, and
+Section~\ref{sec:conclusion} covers the limitations. The source code,
+benchmark data and profiler reports are at
+\url{https://github.com/kkanyavann/gpu-sort}. The version described here is
+release \texttt{v1.0}.
+% Change "v1.0" above if the team tags the final release with another name.

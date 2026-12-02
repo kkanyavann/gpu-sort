@@ -54,7 +54,7 @@ hold the same digit; counting those with a lower index gives the rank in the
 warp, and per-warp totals kept in shared memory add the keys of earlier warps.
 The thread then writes its key directly to its final position in global memory.
 
-We expected three costs. First, the 256 threads of a block add to only 16
+The design has three likely costs. First, the 256 threads of a block add to only 16
 counters, so many atomic operations hit the same address and the hardware
 performs them one after another. Inputs with many equal keys should make this
 worse. Second, the 32 threads of a warp hold keys with up to 16 different

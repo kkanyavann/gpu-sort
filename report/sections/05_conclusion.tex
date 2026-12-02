@@ -9,27 +9,26 @@ win at smaller sizes. The CPU baselines use one core. The Ryzen 7 7840HS has
 eight, so a parallel CPU sort could be several times faster, which would lower
 every CPU speedup we report. Our sorts handle 32-bit unsigned keys only, with
 no attached values. Signed integers and floating-point keys would need a bit
-transformation before radix sort. The two radix optimization steps were
-measured separately only on the development GPU, so on the test GPU we can
-report only their combined gain. Both optimized sorts still have many
+transformation before radix sort. We report only the combined gain of
+the two radix optimizations, because we did not measure them separately on the
+test GPU. Both optimized sorts still have many
 shared-memory bank conflicts, the radix scatter kernel runs at 49\,\%
 occupancy, and the merge tile sort uses little of the memory bandwidth.
 Each of these is a place to continue.
 
 \subsection{Conclusion}
 We built a radix sort and a merge sort in CUDA, each in a naive and an
-optimized version, and measured them from $2^{10}$ to $2^{27}$ keys. Our three
-questions have these answers. First, the GPU beats \texttt{std::sort} from
-4096 to 8192 keys when the data is already on the GPU, and from 16384 keys when
-the copies are counted. Below that, the fixed cost of kernel launches is larger
-than the whole CPU sort. Second, radix sort suits large integer arrays better,
-because it makes a fixed four passes over memory and merge sort makes one per
-level. At $2^{27}$ keys it is 2.2 times faster than our merge sort and 182
-times faster than \texttt{std::sort}. Merge sort is faster up to $2^{17}$ keys
-and works for any comparable key. Third, the profiler pointed to a different
-cause in each naive sort. In radix sort it was atomic updates to shared
-counters in global memory (62\,\% of the time). In merge sort it was binary
-searches that got longer at each level. Removing them made both sorts 2.5 times
-faster. \texttt{thrust::sort} remains 2.4 times faster than our best version.
-It reads each key once per pass where we read it twice, and its kernels run
-close to the memory's peak speed, which our scatter kernel does not reach.
+optimized version, and measured them from $2^{10}$ to $2^{27}$ keys. First,
+the GPU beats \texttt{std::sort} from 4096 to 8192 keys when the data is
+already on the GPU, and from 16384 keys when the copies are counted. Below
+that, the fixed cost of kernel launches is larger than the whole CPU sort.
+Second, radix sort suits large integer arrays better, because it makes a
+fixed four passes over memory while merge sort makes one per level; at
+$2^{27}$ keys it is 2.2 times faster. Merge sort is faster up to $2^{17}$ keys
+and works for any key that can be compared. Third, the profiler found a
+different bottleneck in each naive sort: atomic updates to shared counters in
+radix sort, and binary searches that grew longer at each level in merge sort.
+Removing them made both sorts 2.5 times faster. \texttt{thrust::sort} remains
+2.4 times faster than our best version, because it reads each key once per
+pass where we read it twice, and by our estimate it moves data at about 90\,\%
+of the memory's peak speed.
